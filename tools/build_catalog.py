@@ -1,9 +1,11 @@
 """Build the read-only Windows catalogue from the original SQLite tables."""
-import ast
 import json
 import re
 import sqlite3
 import zipfile
+import battle
+import equipment
+import gallery
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,9 +22,6 @@ FIELDS = dict(name="名称", id="编号", type="类型", info="说明", desc="�
               mon_id="所属精灵", category="类别", crit_rate="暴击率", must_hit="必中",
               catname="分类", max="上限", time="期次", text="文本", txt="正文",
               skillkind="技能类型", ach_name="成就名称", title="称号")
-STATS = dict(HP="体力", Atk="攻击", Def="防御", SpAtk="特攻", SpDef="特防", Spd="速度")
-MOVE_GROUPS = dict(LearnableMoves="等级技能", ExtraMoves="额外技能", SpExtraMoves="特殊技能", ShowExtraMoves="展示技能")
-
 
 def read_tables():
     result = {}
@@ -35,38 +34,26 @@ def read_tables():
     return result
 
 
-def effects(value):
-    try:
-        parts = ast.literal_eval(value)
-    except (ValueError, SyntaxError, TypeError):
-        return str(value or "")
-    return "；".join(str(p[0]) if isinstance(p, list) and p else str(p) for p in parts)
-
-
-def walk_moves(node):
-    if isinstance(node, dict):
-        if "ID" in node:
-            yield node
-        else:
-            for child in node.values():
-                yield from walk_moves(child)
-    elif isinstance(node, list):
-        for child in node:
-            yield from walk_moves(child)
-
-
 def main():
     tables = read_tables()
-    types = {r["id"]: r["cn"] for r in tables["skillTypes"]}
-    moves = {(r["id"], r["mon_id"]): r for r in tables["moves"]}
-    by_id = {r["id"]: r for r in tables["moves"]}
+    gallery.supplement(tables)
     target = ROOT / "build"
     target.mkdir(exist_ok=True)
     with zipfile.ZipFile(target / "catalog.zip", "w", zipfile.ZIP_DEFLATED) as out:
         def save(name, value):
             out.writestr(name, json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+        rows_by_table = gallery.build(tables, save)
+        equipment_rows, details = equipment.build(tables)
+        rows_by_table.update(equipment_rows)
+        save("equipment.json", details)
+        battle.write_battle(out, tables)
         index = []
         for table in LABELS:
+            if table in rows_by_table:
+                rows = rows_by_table[table]
+                save(table + ".json", rows)
+                index.append([table, LABELS[table], str(len(rows))])
+                continue
             rows = []
             for raw in tables[table]:
                 r = {k.lower(): v for k, v in raw.items()}
@@ -78,36 +65,29 @@ def main():
                 title = re.sub(r"\s+", " ", title)[:55] or (LABELS[table] + " " + number)
                 subtitle = pick("catname", "classname", "kinddes", "desc", "des")[:65]
                 lines = []
-                if table == "pets":
-                    subtitle = types.get(raw["Type"], str(raw["Type"])) + "系"
-                    lines = [raw["des"] or "", "种族值", "     ".join(f"{v}  {raw[k]}" for k,v in STATS.items()),
-                             "合计  " + str(sum(int(raw[k] or 0) for k in STATS))]
-                    for key, label in MOVE_GROUPS.items():
-                        try:
-                            group = list(walk_moves(ast.literal_eval(str(raw[key]))))
-                        except (ValueError, SyntaxError):
-                            group = []
-                        if group:
-                            lines.append(label)
-                        for obj in group:
-                            mid = obj["ID"]
-                            move = moves.get((mid,raw["ID"])) or moves.get((mid,0)) or by_id.get(mid, {})
-                            lines.append(f"Lv.{obj.get('LearningLv', '—')}　{move.get('name') or mid}　　威力 {move.get('power', '—')}　 PP {move.get('max_pp','—')}")
-                            effect = effects(move.get("EffectText"))
-                            if effect:
-                                lines.append(effect)
+                if table == "moves":
+                    kind = {1:"物理攻击",2:"特殊攻击",4:"属性技能"}.get(r["category"],"技能")
+                    subtitle = kind
+                    lines = [f"威力　{r['power']}　　 PP　{r['max_pp']}　　 先制　{r['priority']}",
+                             f"命中　{r['accuracy']}", gallery.effect_text(raw)]
                 else:
                     for k,v in raw.items():
                         if k == "dbid" or v in (None, "", "[]", "{}"):
                             continue
-                        lines.append(f"{FIELDS.get(k.lower(), k)}　{effects(v) if k.lower()=='effecttext' else v}")
+                        lines.append(f"{FIELDS.get(k.lower(), k)}　{gallery.clean(v)}")
                 rows.append([number, title, subtitle, "\n".join(lines)])
             save(table + ".json", rows)
             index.append([table,LABELS[table],str(len(rows))])
         save("index.json", index)
-        out.write(ROOT/"assets/1.png", "1.png")
+        out.write(ROOT/"assets/1.png", "preview/head/1.png")
+        for f in sorted((ROOT/"assets/previews").rglob("*.png")):
+            out.write(f, "preview/" + f.relative_to(ROOT/"assets/previews").as_posix())
+        with zipfile.ZipFile(ROOT/"assets/types.zip") as types:
+            for filename in types.namelist():
+                out.writestr("type/" + filename, types.read(filename))
+        out.write(ROOT/"data/art/index.json","art-index.json")
         out.write(ROOT/"data/关于.txt", "credits.txt")
-    print(len(index), "tables,",sum(len(v) for v in tables.values()),"records")
+    print(len(index), "tables,",sum(int(r[2]) for r in index),"records")
 
 
 if __name__ == "__main__":

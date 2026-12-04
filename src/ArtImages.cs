@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
+
+public sealed class ArtIndex {
+    public int version { get; set; }
+    public Dictionary<string, Dictionary<string, string>> images { get; set; }
+}
+
+public sealed class ArtImages {
+    readonly Func<string,byte[]> embedded;
+    readonly Dictionary<string,Dictionary<string,string>> paths;
+    readonly Dictionary<string,BitmapSource> memory = new Dictionary<string,BitmapSource>();
+    long memoryBytes;
+    readonly Queue<string> recent = new Queue<string>();
+    readonly SemaphoreSlim connections = new SemaphoreSlim(6);
+    static readonly HttpClient http = new HttpClient();
+    static readonly string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SeerHandbook", "Art");
+    const int MaxBytes = 16 * 1024 * 1024;
+
+    public ArtImages(Func<string,byte[]> embedded, string indexJson) {
+        this.embedded = embedded;
+        var index = new JavaScriptSerializer {MaxJsonLength=int.MaxValue}.Deserialize<ArtIndex>(indexJson);
+        if(index == null || index.version != 1 || index.images == null) throw new InvalidDataException("美术索引格式不兼容");
+        paths = index.images;
+    }
+
+    public string PreferredBody(int id) {
+        foreach (string kind in new[]{"body","half","head"}) {
+            Dictionary<string,string> entries;
+            if (paths.TryGetValue(kind,out entries) && entries.ContainsKey(id.ToString(CultureInfo.InvariantCulture))) return kind;
+        }
+        return "body";
+    }
+
+    static IEnumerable<string> Sources(string kind, int id, string stored) {
+        if (!string.IsNullOrEmpty(stored)) {
+            yield return stored;
+            var uri = new Uri(stored);
+            if (uri.Host == "raw.githubusercontent.com") {
+                var parts = uri.AbsolutePath.TrimStart('/').Split(new[]{'/'},4);
+                if (parts.Length == 4) yield return "https://cdn.jsdelivr.net/gh/"+parts[0]+"/"+parts[1]+"@"+parts[2]+"/"+parts[3];
+            }
+        }
+        switch (kind) {
+            case "body": case "head":
+                yield return "https://newseer.61.com/web/monster/"+kind+"/"+id+".png";
+                break;
+            case "suit": yield return "https://img.yuyuqaq.cn/seer-cloth-icon/"+id+".png"; break;
+            case "cloth": yield return "https://img.yuyuqaq.cn/seer-cloth/"+id+".png"; break;
+            case "mark": yield return "https://newseer.61.com/web/countermark/icon/"+id+".png"; break;
+        }
+    }
+
+    static string Fingerprint(string value) {
+        using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(value)),0,8).Replace("-","");
+    }
+
+    public static BitmapImage Decode(byte[] bytes, int width) {
+        using (var stream = new MemoryStream(bytes,false)) {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            if (width > 0) {
+                // Catalogue images are PNGs. Keep small icons at native size.
+                bool png = bytes.Length >= 24 && bytes[0]==137 && bytes[1]==80 && bytes[2]==78 && bytes[3]==71;
+                int nativeWidth=png ? (bytes[16]<<24 | bytes[17]<<16 | bytes[18]<<8 | bytes[19]) : width+1;
+                if(nativeWidth>width) image.DecodePixelWidth=width;
+            }
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+    }
+
+    static void Save(string path, byte[] bytes) {
+        var temp = path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllBytes(temp,bytes);
+            if (File.Exists(path)) File.Replace(temp,path,null); else File.Move(temp,path);
+        } catch (IOException) {} catch (UnauthorizedAccessException) {}
+        finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) {} catch (UnauthorizedAccessException) {} }
+    }
+
+    static async Task<byte[]> Download(string url, CancellationToken token) {
+        using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token)) {
+            deadline.CancelAfter(TimeSpan.FromSeconds(7));
+            using (var response = await http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,deadline.Token).ConfigureAwait(false)) {
+                response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentLength > MaxBytes) throw new InvalidDataException("图片过大");
+                using (var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                using (var bytes = new MemoryStream()) {
+                    var buffer = new byte[32768];
+                    int read;
+                    while ((read = await source.ReadAsync(buffer,0,buffer.Length,deadline.Token).ConfigureAwait(false)) > 0) {
+                        if (bytes.Length+read > MaxBytes) throw new InvalidDataException("图片过大");
+                        bytes.Write(buffer,0,read);
+                    }
+                    return bytes.ToArray();
+                }
+            }
+        }
+    }
+
+    public async Task Show(string kind, int id, Image target, TextBlock status, CancellationToken token, bool thumbnail = false, bool original = false) {
+        target.Source = null;
+        if (status != null) { status.Text="正在加载图片…"; status.Visibility=Visibility.Visible; }
+        if (id <= 0 || string.IsNullOrEmpty(kind)) {
+            if (status != null) status.Text="暂无配图";
+            return;
+        }
+        var key = kind+"/"+id;
+        var memoryKey = key+(thumbnail?"-small":original?"-original":"-full");
+        int width = thumbnail ? 92 : original ? 2048 : 820;
+        try {
+            BitmapSource bitmap;
+            if (!memory.TryGetValue(memoryKey,out bitmap)) {
+                byte[] local = embedded("preview/"+key+".png");
+                if (local != null && !original) bitmap = Decode(local,width);
+                else {
+                    string stored = null;
+                    Dictionary<string,string> group;
+                    if (paths.TryGetValue(kind,out group)) group.TryGetValue(id.ToString(CultureInfo.InvariantCulture),out stored);
+                    string filename = Path.Combine(cache, kind, id+"-"+Fingerprint(stored??key)+".img");
+                    if (File.Exists(filename)) {
+                        try { bitmap = await Task.Run(()=>Decode(File.ReadAllBytes(filename),width),token); }
+                        catch (Exception) { token.ThrowIfCancellationRequested(); }
+                    }
+                    if (bitmap == null) {
+                        await Task.Delay(thumbnail?140:35, token);
+                        await connections.WaitAsync(token);
+                        try {
+                            foreach (var url in Sources(kind,id,stored)) {
+                                token.ThrowIfCancellationRequested();
+                                try {
+                                    var bytes = await Download(url,token);
+                                    bitmap = await Task.Run(()=>Decode(bytes,width),token);
+                                    await Task.Run(()=>Save(filename,bytes),token);
+                                    break;
+                                } catch (Exception) { token.ThrowIfCancellationRequested(); }
+                            }
+                        } finally { connections.Release(); }
+                    }
+                }
+                if (bitmap == null && local != null) bitmap = Decode(local,width);
+                token.ThrowIfCancellationRequested();
+                if (bitmap != null && !memory.ContainsKey(memoryKey)) {
+                    memory[memoryKey]=bitmap;
+                    recent.Enqueue(memoryKey);
+                    memoryBytes+=(long)bitmap.PixelWidth*bitmap.PixelHeight*4;
+                    while (recent.Count>96 || memoryBytes>72L*1024*1024) {
+                        string keyToDrop=recent.Dequeue();
+                        var old=memory[keyToDrop];
+                        memoryBytes-=(long)old.PixelWidth*old.PixelHeight*4;
+                        memory.Remove(keyToDrop);
+                    }
+                }
+            }
+            token.ThrowIfCancellationRequested();
+            target.Source=bitmap;
+            if (status != null) {
+                status.Text=bitmap==null?"图片暂不可用":"";
+                status.Visibility=bitmap==null?Visibility.Visible:Visibility.Collapsed;
+            }
+        } catch (OperationCanceledException) {}
+        catch (Exception) {
+            if (status!=null && !token.IsCancellationRequested) status.Text="图片暂不可用";
+        }
+    }
+}
