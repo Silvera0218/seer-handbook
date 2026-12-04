@@ -1,0 +1,32 @@
+name: Build the handbook artwork snapshot
+on:
+  push:
+    branches: [artwork-build]
+permissions:
+  contents: read
+jobs:
+  artwork:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build PNG previews
+        run: |
+          python -m pip install Pillow --quiet
+          gzip -dc art-plan.json.gz > "$RUNNER_TEMP/art-plan.json"
+          python mirror_art.py "$RUNNER_TEMP/art-plan.json" "$RUNNER_TEMP/artwork"
+      - name: Publish immutable snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/artwork"
+          git init -q -b artwork-v1
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit --quiet -m 'Publish verified handbook artwork previews'
+          git -c credential.helper='!gh auth git-credential' push "https://github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/artwork-v1
