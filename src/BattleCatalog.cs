@@ -13,6 +13,9 @@ public sealed class BattleBuild
     public int[] MarkIds { get; set; }
     public int[] MoveIds { get; set; }
     public bool Awaken { get; set; }
+    public int SuitId { get; set; }
+    public int TitleId { get; set; }
+    public int EyewearId { get; set; }
 }
 
 public sealed class BattlePet
@@ -53,6 +56,11 @@ public sealed class BattleMark
     public int[] Stats { get; set; }
     public int[] Owners { get; set; }
     public int Limit { get; set; }
+    public int Type { get; set; }
+    public int Quality { get; set; }
+    public int Horns { get; set; }
+    public int? StatEntries { get; set; }
+    public int[] HiddenEntries { get; set; }
     public int Copies { get; set; }
     public bool Fits(int petId, int level)
     {
@@ -74,6 +82,9 @@ public sealed class BattleData
     public BattleSkill[] Moves { get; set; }
     public BattleMark[] Marks { get; set; }
     public BattleType[] Types { get; set; }
+    public BattleBonusChoice[] Suits { get; set; }
+    public BattleBonusChoice[] Titles { get; set; }
+    public BattleBonusChoice[] Eyewear { get; set; }
 }
 
 public sealed class BattleCatalog
@@ -89,6 +100,7 @@ public sealed class BattleCatalog
     public readonly Dictionary<int, BattlePet> Pets;
     public readonly Dictionary<int, BattleSkill> Moves;
     public readonly Dictionary<int, BattleMark> Marks;
+    public readonly Dictionary<int, BattleBonusChoice> Suits, Titles, Eyewear, AbilityTitles;
     readonly Dictionary<int, BattleType> types;
     readonly Dictionary<int, int> typeIndex;
 
@@ -97,6 +109,10 @@ public sealed class BattleCatalog
         Pets = data.Pets.ToDictionary(x => x.Id);
         Moves = data.Moves.ToDictionary(x => x.Id);
         Marks = data.Marks.ToDictionary(x => x.Id);
+        Suits = (data.Suits ?? new BattleBonusChoice[0]).ToDictionary(x => x.Id);
+        Titles = (data.Titles ?? new BattleBonusChoice[0]).ToDictionary(x => x.Id);
+        AbilityTitles = Titles.Values.Where(x => x.IsAbility).ToDictionary(x => x.Id);
+        Eyewear = (data.Eyewear ?? new BattleBonusChoice[0]).ToDictionary(x => x.Id);
         types = data.Types.ToDictionary(x => x.Id);
         typeIndex = new Dictionary<int, int>();
         for (int i = 0; i < data.Types.Length; i++) typeIndex.Add(data.Types[i].Id, i);
@@ -178,12 +194,12 @@ public sealed class BattleCatalog
         if (build.Effort.Sum() > 510) throw new FormatException("学习力总和超过 510 点。");
         if (build.Awaken && pet.Advanced.Length != 6) throw new FormatException("此精灵缺少觉醒种族值。");
         if (build.MarkIds == null || build.MarkIds.Length != 3) throw new FormatException("刻印配置需要三个槽位。");
-        foreach (var group in build.MarkIds.Where(id => id != 0).GroupBy(id => id))
+        foreach (var group in build.MarkIds.Where(id => id != 0).GroupBy(id=>id))
         {
             BattleMark mark;
             if (!Marks.TryGetValue(group.Key, out mark)) throw new FormatException("刻印数据缺失，请重新选择。");
             if (!mark.Fits(pet.Id, build.Level)) throw new FormatException(mark.Name + " 的精灵或等级条件未满足。");
-            if (mark.Copies > 0 && group.Count() > mark.Copies) throw new FormatException(mark.Name + " 超过持有上限。");
+            if (mark.Copies>0 && group.Count()>mark.Copies)throw new FormatException(mark.Name+" 超过配置表中的数量上限。");
         }
         if (build.MoveIds == null || build.MoveIds.Length != 5) throw new FormatException("技能配置需要四个普通槽和一个第五技能槽。");
         var chosen = build.MoveIds.Where(id => id != 0).ToArray();
@@ -192,9 +208,33 @@ public sealed class BattleCatalog
             throw new FormatException("存在当前形态无法装入普通槽的技能。");
         if (build.MoveIds[4] != 0 && !pet.Fifth.Contains(build.MoveIds[4]))
             throw new FormatException("第五技能与当前精灵不匹配。");
+        if ((build.SuitId != 0 && !Suits.ContainsKey(build.SuitId)) ||
+            (build.TitleId != 0 && !Titles.ContainsKey(build.TitleId)) ||
+            (build.EyewearId != 0 && !Eyewear.ContainsKey(build.EyewearId)))
+            throw new FormatException("所选的套装、目镜或称号缺少游戏数据。");
+        if (!CanWearEyewear(build.SuitId, build.EyewearId))
+            throw new FormatException("这套服装占用眼部。请使用套装自带的眼饰，或选择其他套装。");
     }
 
-    public int[] Stats(BattleBuild build)
+    public bool CanWearEyewear(int suitId, int eyewearId)
+    {
+        if (suitId != 0 && !Suits.ContainsKey(suitId) || eyewearId != 0 && !Eyewear.ContainsKey(eyewearId)) return false;
+        return suitId == 0 || eyewearId == 0 || Suits[suitId].EyePart == 0 || Suits[suitId].EyePart == eyewearId;
+    }
+
+    internal IEnumerable<BattleBonusChoice> SelectedBonuses(BattleBuild build)
+    {
+        if (build.SuitId != 0) yield return Suits[build.SuitId];
+        if (build.EyewearId != 0 && (build.SuitId == 0 || Suits[build.SuitId].EyePart != build.EyewearId))
+            yield return Eyewear[build.EyewearId];
+        if (build.TitleId != 0) yield return Titles[build.TitleId];
+    }
+
+    public int[] Stats(BattleBuild build) { return Stats(build, BattleMode.PvP); }
+    public int[] Stats(BattleBuild build, bool pvp) { return Stats(build, pvp ? BattleMode.PvP : BattleMode.PvE); }
+    public int[] Stats(BattleBuild build, BattleMode mode) { return Stats(build, mode, true); }
+
+    public int[] Stats(BattleBuild build, BattleMode mode, bool playerControlled)
     {
         Validate(build);
         var pet = Pets[build.PetId];
@@ -209,6 +249,16 @@ public sealed class BattleCatalog
         }
         foreach (int id in build.MarkIds.Where(mark => mark != 0))
             for (int stat = 0; stat < 6; stat++) stats[stat] += Marks[id].Stats[stat];
+        if (playerControlled)
+        {
+            var active = SelectedBonuses(build).Where(b => b.IsActive(build.PetId, mode)).ToList();
+            for (int i = 0; i < stats.Length; i++)
+            {
+                int flat = active.Sum(b => b.Flat.Length == 6 ? b.Flat[i] : 0);
+                int percent = active.Sum(b => b.Percent.Length == 6 ? b.Percent[i] : 0);
+                stats[i] = (stats[i] + flat) * (100 + percent) / 100;
+            }
+        }
         return stats;
     }
 }

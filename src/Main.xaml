@@ -1,18 +1,21 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="赛尔号手册"
  Width="1210" Height="800" MinWidth="820" MinHeight="545" WindowStartupLocation="CenterScreen"
- FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#202D26" Background="#FAF9F5" UseLayoutRounding="True">
+ FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="#1C1C1E" Background="#F2F2F7" UseLayoutRounding="True">
  <Window.Resources>
+  <SolidColorBrush x:Key="Accent" Color="#0064D2"/>
+  <SolidColorBrush x:Key="SecondaryText" Color="#63636B"/>
+  <SolidColorBrush x:Key="Rule" Color="#DADAE2"/>
   <Style TargetType="Button">
-   <Setter Property="Background" Value="#EDF1E9"/><Setter Property="Foreground" Value="#224939"/>
-   <Setter Property="BorderBrush" Value="#D4DED2"/><Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Background" Value="#F2F2F7"/><Setter Property="Foreground" Value="{StaticResource Accent}"/>
+   <Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/>
    <Setter Property="Padding" Value="13,7"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border Name="Surface" Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+    <Border Name="Surface" Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+     <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
     </Border><ControlTemplate.Triggers>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.84"/></Trigger>
-     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#296049"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.68"/></Trigger>
      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="0.55"/></Trigger>
     </ControlTemplate.Triggers>
@@ -26,78 +29,98 @@
   <Style TargetType="ListBoxItem">
    <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="8,5"/>
    <Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-    <Border Name="Tile" Padding="{TemplateBinding Padding}" Background="Transparent" CornerRadius="6">
+    <Border Name="Tile" Padding="{TemplateBinding Padding}" Background="Transparent" CornerRadius="10">
      <ContentPresenter/></Border><ControlTemplate.Triggers>
-      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="Background" Value="#EDF0E8"/></Trigger>
-      <Trigger Property="IsSelected" Value="True"><Setter TargetName="Tile" Property="Background" Value="#DDEBDD"/></Trigger>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="Background" Value="#F2F2F7"/></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="Tile" Property="Background" Value="#E4EFFF"/><Setter Property="Foreground" Value="#004DA9"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key="NavItem" TargetType="ListBoxItem">
-   <Setter Property="Foreground" Value="#D3E4D8"/><Setter Property="Padding" Value="15,0"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Foreground" Value="#45454C"/><Setter Property="Padding" Value="14,7"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-    <Grid Background="Transparent"><Border Name="Underline" VerticalAlignment="Bottom" Height="3" Background="Transparent" Margin="12,0"/>
-     <ContentPresenter VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-    </Grid><ControlTemplate.Triggers>
-     <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="Bold"/><Setter TargetName="Underline" Property="Background" Value="#D4EB9E"/></Trigger>
-     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="White"/></Trigger>
+    <Border Name="Segment" CornerRadius="8" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
+     <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+    </Border><ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="#1C1C1E"/><Setter Property="FontWeight" Value="SemiBold"/><Setter TargetName="Segment" Property="Background" Value="White"/><Setter TargetName="Segment" Property="BorderBrush" Value="#DADAE2"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key="DetailTab" TargetType="ListBoxItem">
-   <Setter Property="Padding" Value="13,7"/><Setter Property="Foreground" Value="#53665C"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Padding" Value="14,6"/><Setter Property="Foreground" Value="{StaticResource SecondaryText}"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-    <Border Name="Tab" CornerRadius="6" Padding="{TemplateBinding Padding}" Background="Transparent">
+    <Border Name="Tab" CornerRadius="12" Padding="{TemplateBinding Padding}" Background="Transparent">
      <ContentPresenter VerticalAlignment="Center"/></Border><ControlTemplate.Triggers>
-     <Trigger Property="IsSelected" Value="True"><Setter TargetName="Tab" Property="Background" Value="#244B3E"/><Setter Property="Foreground" Value="White"/></Trigger>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tab" Property="BorderBrush" Value="#617F69"/><Setter TargetName="Tab" Property="BorderThickness" Value="1"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="Tab" Property="Background" Value="#DEEBFF"/><Setter Property="Foreground" Value="#0055B4"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <ItemsPanelTemplate x:Key="Across"><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
  </Window.Resources>
- <Grid Background="#FAF9F5">
+ <Grid Background="#F2F2F7">
   <Grid.RowDefinitions><RowDefinition Height="62"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-  <Border Background="#183E33" Padding="22,0">
+  <Border Background="White" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="20,0">
    <DockPanel LastChildFill="True">
     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="0,0,20,0" VerticalAlignment="Center">
-     <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE82D;" FontSize="24" Foreground="#D6EBA7" VerticalAlignment="Center"/>
-     <TextBlock Text="赛尔号手册" Foreground="White" Margin="9,0,0,0" FontWeight="Bold" FontSize="20"/>
+     <Border Background="#E7F1FF" Width="33" Height="33" CornerRadius="10">
+      <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE82D;" FontSize="19" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     </Border>
+     <TextBlock Text="赛尔号手册" Margin="9,0,0,0" VerticalAlignment="Center" FontWeight="Bold" FontSize="20"/>
     </StackPanel>
-    <Button Name="Battle" AutomationProperties.Name="对战模拟" DockPanel.Dock="Right" VerticalAlignment="Center" Background="#DBEDB4" BorderThickness="0" Foreground="#1C3C2E" Padding="14,7">
+    <Button Name="Battle" AutomationProperties.Name="对战模拟" DockPanel.Dock="Right" VerticalAlignment="Center" Background="{StaticResource Accent}" BorderThickness="0" Foreground="White" Padding="14,8">
      <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE945;" Margin="0,0,6,0" VerticalAlignment="Center"/><TextBlock Text="对战模拟" FontWeight="SemiBold"/></StackPanel>
     </Button>
-    <ListBox Name="Navigation" ItemsPanel="{StaticResource Across}" ItemContainerStyle="{StaticResource NavItem}"
-      Background="Transparent" Foreground="White" VerticalContentAlignment="Stretch" VerticalAlignment="Stretch"
-      ScrollViewer.VerticalScrollBarVisibility="Disabled"/>
+    <Border CornerRadius="11" Background="#EFEFF4" Padding="3" VerticalAlignment="Center" HorizontalAlignment="Center">
+     <ListBox Name="Navigation" ItemsPanel="{StaticResource Across}" ItemContainerStyle="{StaticResource NavItem}"
+       Background="Transparent" ScrollViewer.VerticalScrollBarVisibility="Disabled"/>
+    </Border>
    </DockPanel>
   </Border>
   <Grid Grid.Row="1">
    <Grid.ColumnDefinitions><ColumnDefinition Name="ListWidth" Width="268"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-   <Border BorderBrush="#DCE1D7" BorderThickness="0,0,1,0" Background="#F4F5EF">
+   <Border BorderBrush="{StaticResource Rule}" BorderThickness="0,0,1,0" Background="White">
     <DockPanel>
      <StackPanel DockPanel.Dock="Top" Margin="18,21,18,7">
       <TextBlock Name="Section" FontWeight="Bold" FontSize="23" Margin="0,0,0,13"/>
-      <Border Background="White" CornerRadius="6" Padding="9,4" BorderThickness="1" BorderBrush="#C8D2C5">
-       <DockPanel><TextBlock DockPanel.Dock="Left" FontFamily="Segoe MDL2 Assets" Text="&#xE721;" Foreground="#64776A" Margin="0,0,6,0" VerticalAlignment="Center"/>
+      <Border Background="#EEEEF3" CornerRadius="10" Padding="10,5">
+       <DockPanel><TextBlock DockPanel.Dock="Left" FontFamily="Segoe MDL2 Assets" Text="&#xE721;" Foreground="{StaticResource SecondaryText}" Margin="0,0,7,0" VerticalAlignment="Center"/>
         <Button Name="Clear" DockPanel.Dock="Right" Content="×" ToolTip="清除搜索" Padding="3,0" Background="Transparent" BorderThickness="0" Visibility="Collapsed"/>
-        <Grid><TextBlock Name="Hint" Text="搜索名称或编号" IsHitTestVisible="False" Foreground="#657269" VerticalAlignment="Center"/>
+        <Grid><TextBlock Name="Hint" Text="搜索名称或编号" IsHitTestVisible="False" Foreground="{StaticResource SecondaryText}" VerticalAlignment="Center"/>
          <TextBox Name="Search" AutomationProperties.Name="搜索名称或编号" ToolTip="搜索名称或编号 (Ctrl+F)" Background="Transparent" BorderThickness="0" MinHeight="25" VerticalContentAlignment="Center"/>
         </Grid>
        </DockPanel>
       </Border>
       <ComboBox Name="FilterChoice" AutomationProperties.Name="筛选" Margin="0,9,0,0" Padding="6,3" MinHeight="29"/>
-      <TextBlock Name="Count" Foreground="#586D5F" Margin="1,11,0,2" FontSize="12"/>
+      <Button Name="Elements" AutomationProperties.Name="属性筛选" HorizontalContentAlignment="Stretch" Margin="0,6,0,0" Padding="8,4" Background="White" BorderBrush="{StaticResource Rule}" Visibility="Collapsed">
+       <DockPanel><TextBlock DockPanel.Dock="Right" Text="›" Foreground="{StaticResource SecondaryText}"/>
+        <Image Name="FilterElementIcon" DockPanel.Dock="Left" Width="22" Height="22" Margin="0,0,7,0"/>
+        <TextBlock Name="FilterElementName" VerticalAlignment="Center"/></DockPanel>
+      </Button>
+      <StackPanel Name="MarkControls" Visibility="Collapsed">
+       <WrapPanel Name="MarkShapes" Margin="0,7,0,1"/>
+       <Button Name="MarkFilters" Content="刻印筛选" AutomationProperties.Name="刻印筛选" HorizontalAlignment="Left" Padding="8,4"/>
+      </StackPanel>
+      <UniformGrid Name="ClothFilters" Columns="3" Margin="0,7,0,0" Visibility="Collapsed">
+       <Button Name="ClothAll" Content="全部" Padding="3,4" Margin="1"/>
+       <Button Name="ClothAbility" Content="能力" Padding="3,4" Margin="1"/>
+       <Button Name="ClothCosmetic" Content="外观" Padding="3,4" Margin="1"/>
+      </UniformGrid>
+      <TextBlock Name="Count" Foreground="{StaticResource SecondaryText}" Margin="1,11,0,2" FontSize="12"/>
      </StackPanel>
-     <Button Name="Credits" DockPanel.Dock="Bottom" Content="来源与鸣谢" Margin="17,7,17,10" HorizontalAlignment="Left" FontSize="12" Padding="3" Foreground="#5D7064" Background="Transparent" BorderThickness="0"/>
+     <WrapPanel DockPanel.Dock="Bottom" Margin="13,7,8,8">
+      <Button Name="Credits" Content="来源与鸣谢" FontSize="12" Padding="5,3" Foreground="{StaticResource SecondaryText}" Background="Transparent"/>
+      <Button Name="ArtCache" Content="图片缓存" FontSize="12" Padding="5,3" Foreground="{StaticResource SecondaryText}" Background="Transparent"/>
+     </WrapPanel>
      <ListBox Name="Results" Margin="8,0,5,0" ScrollViewer.CanContentScroll="True" ScrollViewer.VerticalScrollBarVisibility="Auto">
       <ListBox.ItemTemplate><DataTemplate><DockPanel MinHeight="45">
-       <Border Name="ThumbTile" DockPanel.Dock="Left" Background="#F9FAF5" CornerRadius="5" Width="42" Height="42" Margin="0,0,9,0">
+       <Border Name="ThumbTile" DockPanel.Dock="Left" Background="#F6F6FA" CornerRadius="9" Width="42" Height="42" Margin="0,0,10,0">
         <Image Name="Thumb" Style="{DynamicResource ThumbnailStyle}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
        </Border>
        <StackPanel VerticalAlignment="Center">
         <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="14"/>
-        <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" Foreground="#5C7062" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="11.5"/>
+        <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource SecondaryText}" FontSize="11.5"/>
        </StackPanel>
       </DockPanel><DataTemplate.Triggers>
        <DataTrigger Binding="{Binding HasArt}" Value="False"><Setter TargetName="ThumbTile" Property="Visibility" Value="Collapsed"/></DataTrigger>
@@ -107,28 +130,36 @@
    </Border>
    <ScrollViewer Name="Scroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Name="Detail" Margin="26,23,26,23" MaxWidth="1160">
-     <Border Name="Feature" Background="#E6EFDF" CornerRadius="12" Padding="23,18" MinHeight="230" ClipToBounds="True">
+     <Grid Name="BookLayout"><Grid.ColumnDefinitions><ColumnDefinition Name="HeroWidth"/><ColumnDefinition Name="BookGap" Width="0"/><ColumnDefinition Name="InfoWidth" Width="0"/></Grid.ColumnDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <Border Name="Feature" VerticalAlignment="Top" Background="White" CornerRadius="18" Padding="19,16" MinHeight="230" ClipToBounds="True">
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="10*"/><ColumnDefinition Width="12*"/></Grid.ColumnDefinitions>
-       <StackPanel VerticalAlignment="Center">
-        <TextBlock Name="Number" Foreground="#506A53" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" FontWeight="SemiBold"/>
-        <TextBlock Name="TitleText" Foreground="#183C2E" FontSize="32" FontWeight="Bold" TextWrapping="Wrap" Margin="0,5,6,8"/>
-        <StackPanel Orientation="Horizontal"><Image Name="TypeIcon" Width="21" Height="21" Margin="0,0,5,0" Visibility="Collapsed"/><TextBlock Name="Subtitle" Foreground="#355940" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel>
-        <Button Name="PrimaryAction" HorizontalAlignment="Left" Margin="0,18,0,0" Padding="12,6" FontSize="13" Background="#F8FAF4" Visibility="Collapsed"/>
+       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+       <StackPanel Name="HeroIdentity" VerticalAlignment="Center">
+        <TextBlock Name="Number" Foreground="{StaticResource SecondaryText}" FontSize="13" FontWeight="SemiBold"/>
+        <TextBlock Name="TitleText" FontSize="32" FontWeight="Bold" TextWrapping="Wrap" Margin="0,5,6,8"/>
+        <StackPanel Orientation="Horizontal"><Image Name="TypeIcon" Width="21" Height="21" Margin="0,0,5,0" Visibility="Collapsed"/><TextBlock Name="Subtitle" Foreground="{StaticResource SecondaryText}" TextWrapping="Wrap"/></StackPanel>
+        <Button Name="PrimaryAction" HorizontalAlignment="Left" Margin="0,18,0,0" Padding="13,7" FontSize="13" Background="#E8F2FF" Visibility="Collapsed"/>
        </StackPanel>
        <Grid Name="ArtStage" Grid.Column="1">
         <Image Name="Portrait" AutomationProperties.Name="立绘" Height="213" Margin="6,0" RenderOptions.BitmapScalingMode="HighQuality" Stretch="Uniform"/>
-        <TextBlock Name="ArtStatus" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="13" Foreground="#53705E"/>
-        <TextBlock Name="ArtKind" VerticalAlignment="Bottom" HorizontalAlignment="Left" Foreground="#48624E" FontSize="12" Margin="7,0"/>
-        <Button Name="Zoom" AutomationProperties.Name="放大立绘" ToolTip="放大立绘" HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="6" FontFamily="Segoe MDL2 Assets" Content="&#xE740;" Background="#F9FBF6"/>
+        <TextBlock Name="ArtStatus" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="13" Foreground="{StaticResource SecondaryText}"/>
+        <TextBlock Name="ArtKind" VerticalAlignment="Bottom" HorizontalAlignment="Left" Foreground="{StaticResource SecondaryText}" FontSize="12" Margin="7,0"/>
+        <Button Name="Zoom" AutomationProperties.Name="放大立绘" HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="9,4" FontSize="12" Content="放大立绘" Background="#F2F2F7"/>
        </Grid>
+       <UniformGrid Name="WornMarks" Grid.Row="2" Grid.ColumnSpan="2" Columns="3" Margin="0,12,0,0" Visibility="Collapsed"/>
       </Grid>
      </Border>
+     <StackPanel Name="DetailPane" Grid.Row="1" VerticalAlignment="Top">
      <StackPanel Name="PlainHeading" Visibility="Collapsed">
-      <TextBlock Name="PlainNumber" Foreground="#617165" FontSize="13"/><TextBlock Name="PlainTitle" FontSize="29" FontWeight="Bold" TextWrapping="Wrap" Margin="0,3,0,12"/>
+      <TextBlock Name="PlainNumber" Foreground="{StaticResource SecondaryText}" FontSize="13"/><TextBlock Name="PlainTitle" FontSize="29" FontWeight="Bold" TextWrapping="Wrap" Margin="0,3,0,12"/>
      </StackPanel>
      <ListBox Name="PageTabs" Margin="0,15,0,0" ItemsPanel="{StaticResource Across}" ItemContainerStyle="{StaticResource DetailTab}"
       Visibility="Collapsed" ScrollViewer.VerticalScrollBarVisibility="Disabled"/>
-     <StackPanel Name="Body" Margin="1,16,1,0"/>
+     <Border Background="White" CornerRadius="16" Margin="0,12,0,0" Padding="17,12">
+      <StackPanel Name="Body"/>
+     </Border>
+     </StackPanel></Grid>
     </StackPanel>
    </ScrollViewer>
   </Grid>

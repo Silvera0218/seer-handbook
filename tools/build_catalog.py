@@ -1,9 +1,11 @@
 """Build the read-only Windows catalogue from the original SQLite tables."""
+import hashlib
 import json
 import re
 import sqlite3
 import zipfile
 import battle
+import battle_equipment
 import equipment
 import gallery
 from pathlib import Path
@@ -44,9 +46,14 @@ def main():
             out.writestr(name, json.dumps(value, ensure_ascii=False, separators=(",", ":")))
         rows_by_table = gallery.build(tables, save)
         equipment_rows, details = equipment.build(tables)
+        loadout_gear = battle_equipment.build()
+        for item in loadout_gear["Suits"]:
+            details["Suits"][str(item["Id"])]["IsAbility"] = item["IsAbility"]
+        for item in loadout_gear["Eyewear"]:
+            details["Parts"][str(item["Id"])].update(IsEyewear=True, IsAbility=item["IsAbility"])
         rows_by_table.update(equipment_rows)
         save("equipment.json", details)
-        battle.write_battle(out, tables)
+        battle.write_battle(out, tables, loadout_gear)
         index = []
         for table in LABELS:
             if table in rows_by_table:
@@ -82,10 +89,57 @@ def main():
         out.write(ROOT/"assets/1.png", "preview/head/1.png")
         for f in sorted((ROOT/"assets/previews").rglob("*.png")):
             out.write(f, "preview/" + f.relative_to(ROOT/"assets/previews").as_posix())
+        with zipfile.ZipFile(ROOT/"assets/equipment-icons.zip") as icons:
+            for filename in icons.namelist():
+                out.writestr("icons/" + filename, icons.read(filename))
+        with zipfile.ZipFile(ROOT/"assets/title-icons.zip") as icons:
+            for filename in icons.namelist():
+                out.writestr("icons/" + filename, icons.read(filename))
+        with zipfile.ZipFile(ROOT/"assets/skin-icons.zip") as icons:
+            for filename in icons.namelist():
+                out.writestr("skin-icon/" + filename, icons.read(filename))
+        portrait_blobs = set()
+        for shard in sorted((ROOT/"assets/pet-icons").glob("*.zip")):
+            with zipfile.ZipFile(shard) as icons:
+                for filename in icons.namelist():
+                    blob = filename.removesuffix(".png")
+                    if not re.fullmatch("[0-9a-f]{40}", blob) or blob in portrait_blobs:
+                        raise ValueError("Invalid or duplicate roster portrait " + filename)
+                    portrait_blobs.add(blob)
+                    out.writestr("pet-icon/" + filename, icons.read(filename))
         with zipfile.ZipFile(ROOT/"assets/types.zip") as types:
             for filename in types.namelist():
                 out.writestr("type/" + filename, types.read(filename))
+        for icon in sorted((ROOT/"assets/type-extra").glob("*.png")):
+            out.write(icon,"type/" + icon.name)
         out.write(ROOT/"data/art/index.json","art-index.json")
+        seeds = set()
+        for kind in ("skin", "pet"):
+            manifest = ROOT / f"data/art/{kind}-originals.json"
+            source = json.loads(manifest.read_text("utf-8"))
+            original_files = source["files"]
+            if kind == "pet":
+                skin_ids = {str(item["art"]) for item in json.loads((ROOT/"data/gallery/skins.json").read_bytes())}
+                roster_ids = {str(p["ID"]) for p in tables["pets"]} - skin_ids
+                expected = {item["blob"] for key in roster_ids
+                            for item in [original_files["head"].get(key) or original_files["webHead"].get(key)] if item}
+                if expected != portrait_blobs:
+                    raise ValueError("Offline roster portraits differ from the original-art index")
+            # The full public receipt includes dimensions and source audit data.
+            # The viewer gets dimensions from the verified bytes it actually opens.
+            fields = {"path", "blob", "size", "source", "sourceId", "github", "sources", "shared", "variantSource", "evidence"}
+            client_files = {group: {key: {k: v for k, v in row.items() if k in fields}
+                                    for key, row in entries.items()}
+                            for group, entries in original_files.items()}
+            save(manifest.name, {"version": source["version"], "commit": source["commit"], "files": client_files})
+            for path in sorted((ROOT/f"assets/bundled-{kind}s").glob("*/*")):
+                data = path.read_bytes()
+                blob = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+                if original_files[path.parent.name][path.stem]["blob"] != blob:
+                    raise ValueError(f"Bundled original differs from its source: {path.name}")
+                if blob not in seeds:
+                    seeds.add(blob)
+                    out.writestr("original/" + blob, data)
         out.write(ROOT/"data/关于.txt", "credits.txt")
     print(len(index), "tables,",sum(int(r[2]) for r in index),"records")
 

@@ -42,6 +42,7 @@ public sealed partial class Handbook {
     Dictionary<int,Appearance> skinById, skinByArt;
     ILookup<int,Appearance> ownedSkins;
     Appearance selectedSkin;
+    OriginalArtwork selectedOriginal;
     PetProfile activeProfile;
     int ownerId, selectedArt;
     string selectedArtName, selectedArtKind;
@@ -52,7 +53,6 @@ public sealed partial class Handbook {
     string lastSavedBuild;
     bool openSkillsInEditor;
     static readonly string[] StatNames={"体力","攻击","防御","特攻","特防","速度"};
-    static readonly Dictionary<int,int> bodyRemap=new Dictionary<int,int>{{3490,3492},{3492,3490},{1290,1288},{1288,1290},{1287,1289},{1289,1287}};
     static readonly string buildFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SeerHandbook","Loadouts");
 
     void LoadAppearances() {
@@ -69,9 +69,8 @@ public sealed partial class Handbook {
         Find<TextBlock>("Number").Text=(section==Pets?"精灵":"皮肤")+"   /   "+id.ToString("D4");
         Find<TextBlock>("Subtitle").Text=selectedSkin==null?row.Info:selectedSkin.rarity+"  ·  "+selectedSkin.ownerName;
         var icon=Find<Image>("TypeIcon");
-        var bytes=Embedded("type/"+activeProfile.typeId+".png");
-        icon.Source=bytes==null?null:ArtImages.Decode(bytes,42);
-        icon.Visibility=section==Pets && bytes!=null?Visibility.Visible:Visibility.Collapsed;
+        icon.Source=art.TypeIcon(activeProfile.typeId);
+        icon.Visibility=section==Pets && icon.Source!=null?Visibility.Visible:Visibility.Collapsed;
         var action=Find<Button>("PrimaryAction");
         action.Content=section==Pets?"带入对战":"查看所属精灵";
         action.Visibility=Visibility.Visible;
@@ -90,16 +89,48 @@ public sealed partial class Handbook {
     void SetAppearance(Appearance skin) {
         selectedSkin=skin;
         var id=skin==null?ownerId:skin.art;
-        if(!bodyRemap.TryGetValue(id,out selectedArt)) selectedArt=id;
+        selectedArt=id;
         selectedArtName=skin==null?Records(Pets).First(r=>r.Id==ownerId.ToString()).Title:skin.name;
         if(heroRequest!=null) {heroRequest.Cancel();heroRequest.Dispose();}
         heroRequest=CancellationTokenSource.CreateLinkedTokenSource(page.Token);
         var portrait=Find<Image>("Portrait");
-        selectedArtKind=art.PreferredBody(selectedArt);
-        string kindLabel=selectedArtKind=="half"?"图鉴卡面":selectedArtKind=="head"?"头像":"";
+        selectedOriginal=null;
+        var variants=originals.Variants(selectedArt).ToArray();
+        selectedArtKind=variants.FirstOrDefault(kind=>kind=="body" || kind=="alternateBody" || kind=="half");
+        string kindLabel=selectedArtKind==null?"":originals.VariantLabel(selectedArtKind,id);
+        if(kindLabel=="立绘")kindLabel="";
         Find<TextBlock>("ArtKind").Text=string.Join(" · ",new[]{section==Pets && skin!=null?skin.name:"",kindLabel}.Where(t=>t.Length>0));
         portrait.ToolTip=selectedArtName;
-        DisplayImage(selectedArtKind,selectedArt,portrait,Find<TextBlock>("ArtStatus"),heroRequest.Token,false);
+        var zoom=Find<Button>("Zoom");
+        string caption="查看原图";
+        zoom.Content=caption;zoom.ToolTip=caption;zoom.IsEnabled=variants.Length>0;
+        System.Windows.Automation.AutomationProperties.SetName(zoom,caption);
+        ShowOriginalPortrait(selectedArtKind,selectedArt,portrait,heroRequest.Token);
+    }
+    async void ShowOriginalPortrait(string kind,int id,Image image,CancellationToken token) {
+        var status=Find<TextBlock>("ArtStatus");
+        image.Source=null;status.Text="正在读取原图…";status.Visibility=Visibility.Visible;
+        if(kind==null){status.Text="暂无立绘或卡面";return;}
+        try {
+            var item=await originals.LoadAsync(kind,id,token);
+            token.ThrowIfCancellationRequested();
+            selectedOriginal=item;image.Source=item.Bitmap;status.Visibility=Visibility.Collapsed;
+        } catch(OperationCanceledException) {}
+        catch(Exception) {if(!token.IsCancellationRequested) status.Text="原图暂时无法读取";}
+    }
+    async void ShowAvatar(int id,Image image,CancellationToken token) {
+        image.Source=null;
+        bool skin=skinByArt.ContainsKey(id);
+        string path=skin?"skin-icon/"+id:"pet-icon/"+originals.AvatarBlob(id);
+        var icon=Embedded(path+".png");
+        if(icon!=null && !token.IsCancellationRequested) {image.Source=ArtImages.Decode(icon,0);return;}
+        try {
+            await Task.Delay(110,token);
+            var item=await originals.LoadAsync(originals.AvatarKind(id,skin),id,token);
+            token.ThrowIfCancellationRequested();
+            image.Source=item.Bitmap;
+        } catch(OperationCanceledException) {}
+        catch(Exception) {if(!token.IsCancellationRequested) DisplayImage("head",id,image,null,token,true);}
     }
     void PrimaryAction() {
         if(section==Pets) {OpenBattle(true);return;}
@@ -112,17 +143,9 @@ public sealed partial class Handbook {
         }
     }
     void ZoomArt() {
-        if(Current==null) return;
-        var image=new Image{Stretch=Stretch.Uniform};
-        var state=Label("",14); state.VerticalAlignment=VerticalAlignment.Center;state.HorizontalAlignment=HorizontalAlignment.Center;
-        var grid=new Grid{Margin=new Thickness(18)};grid.Children.Add(image); grid.Children.Add(state);
-        var viewer=new Window{Title=selectedArtName,Owner=window,Content=grid,Width=Math.Min(850,SystemParameters.WorkArea.Width),
-            Height=Math.Min(740,SystemParameters.WorkArea.Height),Background=BrushOf("#F5F7EF"),WindowStartupLocation=WindowStartupLocation.CenterOwner};
-        var token=new CancellationTokenSource();
-        viewer.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape)viewer.Close();};
-        viewer.Closed+=(s,e)=>{token.Cancel();token.Dispose();};
-        DisplayImage(selectedArtKind,selectedArt,image,state,token.Token,false,true);
-        viewer.ShowDialog();
+        if(Current==null)return;
+        string kind=selectedArtKind??originals.Variants(selectedArt).FirstOrDefault();
+        if(kind!=null)new OriginalArtWindow(window,originals,selectedArt,selectedArtName,kind,selectedOriginal).ShowDialog();
     }
     void ShowSkinDetails() {
         var s=selectedSkin;
@@ -159,17 +182,15 @@ public sealed partial class Handbook {
     void ShowPetTab() {
         if(activeProfile==null) return;
         SaveEditor(); editor=null;
-        body.Children.Clear();
-        bool compact=tabs.SelectedIndex>=2;
-        Find<Border>("Feature").MinHeight=compact?130:230;
-        Find<Image>("Portrait").Height=compact?115:213;
-        Find<TextBlock>("TitleText").FontSize=compact?26:32;
+        body.Children.Clear();overview=null;
+        LayoutPetPage();
         switch(tabs.SelectedIndex) {
             case 1: ShowWardrobe();break;
             case 2: ShowSkills();break;
             case 3: ShowBuild();break;
             default: ShowDossier();break;
         }
+        RefreshPetOverview();
     }
     void ShowWardrobe() {
         var box=new WrapPanel();
@@ -184,22 +205,23 @@ public sealed partial class Handbook {
             labels.Children.Add(Label(skin==null?"本体":skin.name,13,true));
             var t=Label(skin==null?owner.Title:skin.rarity,11);t.Foreground=Muted;labels.Children.Add(t);content.Children.Add(labels);
             var button=new Button{Content=content,Margin=new Thickness(0,0,8,8),Padding=new Thickness(8),
-                Background=skin==selectedSkin?BrushOf("#D9EACA"):Brushes.White,BorderBrush=skin==selectedSkin?Forest:Pale};
+                Background=skin==selectedSkin?BrushOf("#E8F2FF"):Brushes.White,BorderBrush=skin==selectedSkin?Accent:Divider};
             var form=skin;
             button.Click+=(s,e)=>{SetAppearance(form);ShowPetTab();};
             box.Children.Add(button);
-            DisplayImage("head",skin==null?ownerId:skin.art,img,null,page.Token,true);
+            ShowAvatar(skin==null?ownerId:skin.art,img,page.Token);
         }
     }
     void ShowDossier() {
         var p=activeProfile;
+        overview=new StackPanel();body.Children.Add(overview);
         if(!string.IsNullOrWhiteSpace(p.description)) {
             var bio=Label(p.description,15);bio.LineHeight=24;bio.Margin=new Thickness(0,1,0,10);body.Children.Add(bio);
         }
         if(p.stats.Any(x=>x.GetValueOrDefault()>0)) {
             var title=new DockPanel();
             var total=Label("合计  "+p.stats.Sum(x=>x.GetValueOrDefault()),14,true);
-            total.Foreground=Forest;total.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(total,Dock.Right);
+            total.Foreground=Accent;total.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(total,Dock.Right);
             title.Children.Add(total);title.Children.Add(Heading("种族值"));body.Children.Add(title);
             var grid=new System.Windows.Controls.Primitives.UniformGrid{Columns=3};
             for(int i=0;i<6;i++) {
@@ -210,7 +232,7 @@ public sealed partial class Handbook {
                 var name=Label(StatNames[i],13);name.VerticalAlignment=VerticalAlignment.Center;line.Children.Add(name);
                 stack.Children.Add(line);
                 var bar=new ProgressBar{Value=p.stats[i].GetValueOrDefault(),Maximum=Math.Max(200,p.stats.Max(x=>x.GetValueOrDefault())),Height=4,
-                    Margin=new Thickness(0,4,0,0),Background=Pale,Foreground=Forest,BorderThickness=new Thickness(0)};
+                    Margin=new Thickness(0,4,0,0),Background=Pale,Foreground=Accent,BorderThickness=new Thickness(0)};
                 stack.Children.Add(bar);grid.Children.Add(stack);
             }
             body.Children.Add(grid);
@@ -305,13 +327,13 @@ public sealed partial class Handbook {
         if(!battles.Pets.ContainsKey(id)) {
             body.Children.Add(Label("此形态没有独立的能力数据。",14));return;
         }
-        editor=new BattleEditor(battles,id,false);
+        editor=new BattleEditor(battles,id,false,art);
         var build=StoredBuild(id);
         if(build!=null) {
             try{editor.Apply(build);}catch(FormatException){}
         }
         lastSavedBuild=json.Serialize(editor.Export());
-        editor.BuildChanged+=(s,e)=>SaveEditor();
+        editor.BuildChanged+=(s,e)=>{SaveEditor();RefreshPetOverview();};
         body.Children.Add(editor);
         if(openSkillsInEditor) {editor.ShowSkills();openSkillsInEditor=false;}
     }
@@ -336,27 +358,28 @@ public sealed partial class Handbook {
         finally {if(temp!=null)try{if(File.Exists(temp)) File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}}
     }
     bool openingBattle;
-    async void OpenBattle(bool fromPet) {
+    async void OpenBattle(bool fromPetButton) {
         if(openingBattle) return;
         openingBattle=true;
+        bool useCurrentPet=section==Pets && Current!=null && activeProfile!=null;
         var token=page.Token;
-        var button=Find<Button>(fromPet?"PrimaryAction":"Battle");
+        var button=Find<Button>(fromPetButton?"PrimaryAction":"Battle");
         var label=button.Content;
         try {
             if(battles==null) {
                 button.Content="载入对战…";
                 await LoadBattleData();
             }
-            if(!window.IsLoaded || (fromPet && token.IsCancellationRequested)) return;
+            if(!window.IsLoaded || (useCurrentPet && token.IsCancellationRequested)) return;
             BattleBuild build=null;
-            if(fromPet) {
+            if(useCurrentPet) {
                 int id=BattlePetId();
                 if(!battles.Pets.ContainsKey(id)) {MessageBox.Show(window,"此形态没有独立的能力数据。","对战模拟");return;}
                 build=editor==null?(StoredBuild(id)??battles.Default(id)):editor.Export();
                 SaveEditor();
             }
-            BattleWindow.Open(window,battles,build);
+            BattleWindow.Open(window,battles,build,art,StoredBuild);
         } catch(FormatException err){MessageBox.Show(window,err.Message,"检查精灵配置");}
-        finally { openingBattle=false; if(!fromPet || !token.IsCancellationRequested) button.Content=label; }
+        finally { openingBattle=false; if(!fromPetButton || !token.IsCancellationRequested) button.Content=label; }
     }
 }

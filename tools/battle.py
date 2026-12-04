@@ -2,6 +2,8 @@
 import ast
 import json
 from pathlib import Path
+import battle_equipment
+from mark_fields import horn_count, stat_entry_count
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -109,8 +111,12 @@ def _marks(tables):
             else:
                 continue
             if len(stats) == 6 and any(stats):
+                base = row.get("base_attri_value")
+                arg = row.get("arg")
                 yield dict(Id=row["id"], Name=row["des"], Stats=stats, Limit=row.get("level", 100),
-                           Owners=_values(row.get("monster_id")), Copies=row.get("max", 99))
+                           Owners=_values(row.get("monster_id")), Type=kind, Quality=row["quality"],
+                           Horns=horn_count(kind, base, arg), StatEntries=stat_entry_count(kind, base, arg),
+                           HiddenEntries=_hidden_entries(base, row.get("extra_attri_value"), stats), Copies=row.get("max", 99))
         return
     for row in tables["MintMark"]:
         if row["Type"] not in (0, 3):
@@ -118,13 +124,24 @@ def _marks(tables):
         stats = _values(row["MaxAttriValue"] or "[]") or _values(row["AttriValue"])
         if len(stats) == 6 and any(stats):
             yield dict(Id=row["ID"], Name=row["Des"], Stats=stats, Limit=row["Level"],
-                       Owners=_values(row["MonsterID"]), Copies=row["Max"])
+                       Owners=_values(row["MonsterID"]), Type=row["Type"], Quality=row["Quality"],
+                       Horns=horn_count(row["Type"],row["BaseAttriValue"],row["AttriValue"]),
+                       StatEntries=stat_entry_count(row["Type"],row["BaseAttriValue"],row["AttriValue"]),
+                       HiddenEntries=_hidden_entries(row["BaseAttriValue"],row["ExtraAttriValue"],stats), Copies=row["Max"])
 
 
-def write_battle(archive, tables):
+def _hidden_entries(base, extra, stats):
+    initial, hidden = _values(base), _values(extra)
+    values = zip(initial, hidden, stats)
+    return [i for i, (initial_value, hidden_value, full_value) in enumerate(values)
+            if initial_value == 0 and hidden_value != 0 and hidden_value == full_value]
+
+
+def write_battle(archive, tables, equipment=None):
     skills = _skill_data(tables)
     pets = _pet_data(tables, {s["Id"] for s in skills})
     usable = {i for p in pets for key in ("Regular", "AdvancedMoves", "Fifth") for i in p[key]}
     data = dict(Pets=pets, Moves=[s for s in skills if s["Id"] in usable],
                 Marks=list(_marks(tables)), Types=_type_data(tables["skillTypes"]))
+    data.update(battle_equipment.build() if equipment is None else equipment)
     archive.writestr("battle.json", json.dumps(data, ensure_ascii=False, separators=(",", ":")))

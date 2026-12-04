@@ -10,11 +10,14 @@ using System.Windows.Media;
 
 public sealed class EquipmentView {
     public sealed class Suit {
+        public bool IsAbility { get; set; }
         public string Description { get; set; }
         public int[] Parts { get; set; }
         public string[] Effects { get; set; }
     }
     public sealed class Part {
+        public bool IsEyewear { get; set; }
+        public bool IsAbility { get; set; }
         public string Name { get; set; }
         public string Slot { get; set; }
         public int Owner { get; set; }
@@ -28,6 +31,8 @@ public sealed class EquipmentView {
         public string Role { get; set; }
     }
     public sealed class Mark {
+        public int Horns { get; set; }
+        public int? StatEntries { get; set; }
         public string Type { get; set; }
         public string Description { get; set; }
         public int Quality { get; set; }
@@ -43,12 +48,12 @@ public sealed class EquipmentView {
         public Dictionary<string, Mark> Marks { get; set; }
     }
 
-    static readonly Brush TextInk = ColorBrush("#202A25");
-    static readonly Brush SubtleInk = ColorBrush("#52665A");
-    static readonly Brush Accent = ColorBrush("#153F36");
-    static readonly Brush Rule = ColorBrush("#D9DFD7");
-    static readonly Brush Tinted = ColorBrush("#EAF1E5");
-    static readonly Brush Paper = ColorBrush("#FAF9F5");
+    static readonly Brush TextInk = Handbook.TextColor;
+    static readonly Brush SubtleInk = ColorBrush("#63636B");
+    static readonly Brush Accent = Handbook.Accent;
+    static readonly Brush Rule = Handbook.Divider;
+    static readonly Brush Tinted = ColorBrush("#E8F2FF");
+    static readonly Brush Paper = Handbook.Canvas;
     static readonly string[] StatNames = { "攻击", "防御", "特攻", "特防", "速度", "体力" };
     readonly Func<string, string> read;
     readonly Action<string, int, Image, TextBlock> showImage;
@@ -66,10 +71,7 @@ public sealed class EquipmentView {
         int number;
         if ((section != "cloth" && section != "MintMark") || !Int32.TryParse(id, out number))
             return false;
-        if (data == null) {
-            var json = new JavaScriptSerializer { MaxJsonLength = Int32.MaxValue };
-            data = json.Deserialize<Directory>(read("equipment.json"));
-        }
+        Load();
         if (section == "MintMark") {
             Mark mark;
             if (!data.Marks.TryGetValue(id, out mark)) return false;
@@ -82,6 +84,31 @@ public sealed class EquipmentView {
             else return false;
         }
         return true;
+    }
+    void Load() {
+        if(data==null)data=new JavaScriptSerializer{MaxJsonLength=int.MaxValue}.Deserialize<Directory>(read("equipment.json"));
+    }
+    public IEnumerable<Entry> FilterClothes(IEnumerable<Entry> entries,int group,int category) {
+        if(group==1)return entries.Where(e=>e.Kind=="cloth");
+        if(group!=0 && group!=3)return entries;
+        Load();
+        if(group==0)return entries.Where(e=>e.Kind=="suit" && (category==0 || data.Suits[e.Id].IsAbility==(category==1)));
+        return entries.Where(e=>e.Kind=="cloth" && data.Parts[e.Id].IsEyewear &&
+            (category==0 || data.Parts[e.Id].IsAbility==(category==1)));
+    }
+    public IEnumerable<Entry> FilterMarks(IEnumerable<Entry> entries,MarkFilterState options) {
+        var newest=entries.OrderByDescending(e=>e.ArtId);
+        if(options.Corners==0 && options.Owner==0 && options.Sort==0)return newest;
+        Load();
+        var matches=newest.Where(e=>{
+            var m=data.Marks[e.Id];
+            return options.Matches(m.Horns,m.References.Any(r=>r.Role=="适用精灵"));
+        });
+        if(options.Sort==0)return matches;
+        return matches.OrderByDescending(e=>{
+            var m=data.Marks[e.Id];
+            return options.Score(m.Max)+options.Score(m.Hidden);
+        });
     }
 
     static Brush ColorBrush(string hex) {
@@ -230,8 +257,12 @@ public sealed class EquipmentView {
             copy.Children.Add(Text(mark.Type, 15, Accent, true));
         }
         var notes = new List<string>();
-        if (mark.Quality >= 2 && mark.Quality <= 6)
-            notes.Add("一二三四五六"[mark.Quality - 1] + "角");
+        if (mark.Horns>=1 && mark.Horns<=6) {
+            string angle="一二三四五六"[mark.Horns-1]+"角";
+            if (mark.StatEntries.HasValue)
+                angle+="（"+mark.StatEntries.Value+" 条属性词条）";
+            notes.Add(angle);
+        }
         if (mark.Limit > 0) notes.Add("数量上限 " + mark.Limit);
         var metadata = Text(String.Join("  ·  ", notes), 12, SubtleInk);
         metadata.Margin = new Thickness(0, 6, 0, 0);
@@ -264,6 +295,7 @@ public sealed class EquipmentView {
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         StatRow(grid, titles, true);
         for (int i = 0; i < StatNames.Length; i++) {
+            if (mark.Max[i]==0 && (!grows || mark.Base[i]==0) && (!hidden || mark.Hidden[i]==0)) continue;
             var values = new List<string> { StatNames[i] };
             if (grows) values.Add(mark.Base[i].ToString());
             values.Add(mark.Max[i].ToString());

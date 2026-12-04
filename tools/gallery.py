@@ -69,6 +69,8 @@ def build(tables, save):
     from pet_links import build as related_entries
     related = related_entries(tables)
     types = {r["id"]:r["cn"] for r in tables["skillTypes"]}
+    save("elements.json", [dict(Id=r["id"], Name=r["cn"],
+         Parts=[int(p) for p in r["att"].split()] or [r["id"]]) for r in tables["skillTypes"]])
     pets = {r["ID"]:r for r in tables["pets"]}
     apk_skins = {r["ID"]:r for r in tables["pet_skin"]}
     skins = []
@@ -123,5 +125,5 @@ def build(tables, save):
                     power=m["power"],pp=m["max_pp"],priority=m["priority"],accuracy=m["accuracy"],
                     description=effects[(mid,m["mon_id"])]))
         save(f"p/{pid}.json",profile)
-        pet_rows.append([str(pid),clean(p["Name"]),type_name,"","head",str(pid),str(int(bool(p["isBook"])))])
+        pet_rows.append([str(pid),clean(p["Name"]),type_name,"","head",str(pid),str(int(bool(p["isBook"]))),str(p["Type"])])
     return {"pets":pet_rows,"pet_skin":skin_rows}

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+from mark_fields import horn_count, stat_entry_count
 import urllib.request
 from pathlib import Path
 
@@ -63,10 +64,14 @@ def snapshot(name):
     return json.loads((DATA / f"{name}.json").read_text(encoding="utf-8"))
 
 
-def list_value(value):
+def nullable_list(value):
     if isinstance(value, str):
-        return json.loads(value) if value else []
-    return value or []
+        return json.loads(value) if value else None
+    return value
+
+
+def list_value(value):
+    return nullable_list(value) or []
 
 
 def old_mark(row):
@@ -76,8 +81,8 @@ def old_mark(row):
     if cap and extra:
         cap = [a - b for a, b in zip(cap, extra)]
     return dict(id=row["ID"], des=row["Des"], type=row["Type"], effect_des=row["EffectDes"],
-                max_attri_value=cap, base_attri_value=list_value(row["BaseAttriValue"]),
-                extra_attri_value=extra, arg=list_value(row["AttriValue"]), move_id=[],
+                max_attri_value=cap, base_attri_value=nullable_list(row["BaseAttriValue"]),
+                extra_attri_value=extra, arg=nullable_list(row["AttriValue"]), move_id=[],
                 monster_id=list_value(row["MonsterID"]), mintmark_class=row["MintmarkClass"],
                 quality=row["Quality"], max=row["Max"], level=row["Level"], connect=row["Connect"])
 
@@ -142,9 +147,9 @@ def build(tables):
         series_name = series.get(cid, "")
         base = cap = hidden = []
         if mark["type"] == 0:
-            cap = mark["arg"]
+            cap = mark["arg"] or []
         elif mark["type"] == 3:
-            base, cap, hidden = (mark[k] for k in ("base_attri_value", "max_attri_value", "extra_attri_value"))
+            base, cap, hidden = (mark[k] or [] for k in ("base_attri_value", "max_attri_value", "extra_attri_value"))
         if cid in members:
             members[cid].append((mark["des"], mid))
         target = mark["connect"]
@@ -156,7 +161,9 @@ def build(tables):
                     refs.append(dict(Section=section, Id=ref, Name=names.get(ref, str(ref)), Role=role))
         if target in marks:
             refs.append(dict(Section="MintMark", Id=target, Name=marks[target]["des"], Role="关联刻印"))
-        details["Marks"][str(mid)] = dict(Type=category, Series=series_name, Description=mark["effect_des"],
+        details["Marks"][str(mid)] = dict(Type=category, Horns=horn_count(mark["type"],mark.get("base_attri_value"),mark.get("arg")),
+                                          StatEntries=stat_entry_count(mark["type"],mark.get("base_attri_value"),mark.get("arg")),
+                                          Series=series_name, Description=mark["effect_des"],
                                           Quality=mark["quality"], Limit=mark["max"], Level=mark["level"],
                                           Base=base, Max=cap, Hidden=hidden, References=refs)
         rows["MintMark"].append([str(mid), mark["des"], "  ·  ".join(filter(None, (category, series_name))), ""])
