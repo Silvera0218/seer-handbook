@@ -232,10 +232,11 @@ def git(cwd,*args,**kwargs):
     return subprocess.run(["git","-C",str(cwd),*args],check=True,**kwargs)
 
 
-def publish_part(folder,part):
-    prefix=f"parts/{part:02d}/"
+def publish_part(folder,part,mirror=False):
+    prefix=f"{'mirrors' if mirror else 'parts'}/{part:02d}/"
     files=[p for p in (folder/prefix).rglob("*") if p.is_file()]
-    if not files or not (folder/prefix/"receipts.json.gz").is_file():raise ValueError("Missing verified receipt")
+    marker="blobs.json.gz" if mirror else "receipts.json.gz"
+    if not files or not (folder/prefix/marker).is_file():raise ValueError("Missing verified receipt")
     with tempfile.TemporaryDirectory() as temp:
         repo=Path(temp)
         git(repo,"init","-q");git(repo,"remote","add","origin","https://github.com/"+REPO+".git")
@@ -253,12 +254,83 @@ def publish_part(folder,part):
             git(repo,"read-tree",base)
             git(repo,"update-index","--index-info",input=update)
             tree=git(repo,"write-tree",capture_output=True,text=True).stdout.strip()
-            commit=git(repo,"commit-tree",tree,"-p",base,"-m",f"Archive original pet artwork part {part+1:02d}",capture_output=True,text=True).stdout.strip()
+            message=("Mirror exact upstream pet files" if mirror else "Archive original pet artwork")+f" part {part+1:02d}"
+            commit=git(repo,"commit-tree",tree,"-p",base,"-m",message,capture_output=True,text=True).stdout.strip()
             r=subprocess.run(["git","-C",str(repo),"-c","pack.window=0","-c","pack.threads=2","push","origin",commit+":refs/heads/"+BRANCH],
                              capture_output=True,text=True)
             if r.returncode==0: return
             if attempt>=23: raise RuntimeError(r.stderr[-1200:])
             time.sleep(min(45,4+attempt*2+part))
+
+
+def pinned_objects(candidates, out):
+    by_repo={}
+    for sha,source in candidates.items():
+        match=re.fullmatch(r"https://raw\.githubusercontent\.com/([^/]+/[^/]+)/([a-f0-9]{40})/(.+\.png)",source)
+        if not match or match[1] not in (UNITY,H5):raise ValueError("Unexpected external original source")
+        by_repo.setdefault((match[1],match[2]),{})[sha]=match[3]
+    out.mkdir(parents=True,exist_ok=True)
+    for (name,revision),objects in by_repo.items():
+        with tempfile.TemporaryDirectory() as temp:
+            git(temp,"init","-q");git(temp,"remote","add","origin","https://github.com/"+name+".git")
+            git(temp,"config","remote.origin.promisor","true");git(temp,"config","remote.origin.partialclonefilter","blob:none")
+            git(temp,"fetch","-q","--filter=blob:none","--no-tags","--depth=1","origin",revision)
+            dirs=sorted({p.rsplit("/",1)[0] for p in objects.values()})
+            listing=git(temp,"ls-tree","-r",revision,"--",*dirs,capture_output=True).stdout.decode("utf8")
+            checked={path:attrs.split()[-1] for attrs,path in (r.split("\t",1) for r in listing.splitlines())}
+            if any(checked.get(path)!=sha for sha,path in objects.items()):raise ValueError("Pinned upstream path and blob disagree")
+            ids=sorted(objects)
+            for offset in range(0,len(ids),100):
+                group=ids[offset:offset+100];stdin=("\n".join(group)+"\n").encode()
+                git(temp,"-c","fetch.negotiationAlgorithm=noop","fetch","-q","--no-write-fetch-head","--no-tags","--stdin","origin",input=stdin)
+                stream=io.BytesIO(git(temp,"cat-file","--batch",input=stdin,capture_output=True).stdout)
+                for sha in group:
+                    header=stream.readline().decode().split()
+                    if len(header)!=3 or header[:2]!=[sha,"blob"]:raise ValueError("Git sent an unexpected object")
+                    data=stream.read(int(header[2]));stream.read(1)
+                    if digest(data)!=sha:raise ValueError("Raw upstream object checksum differs")
+                    (out/sha).write_bytes(data)
+            print("Prefetched",len(objects),"pinned objects from",name,flush=True)
+
+
+def mirror_sources(plan_path,folder,part):
+    plan=read(plan_path)
+    skin_blobs={f["blob"] for rows in plan["skin"].values() for f in rows.values()}
+    candidates={}
+    for rows in plan["inputs"].values():
+        for i,v in rows.items():
+            if int(i)%plan["parts"]==part and v["blob"] not in skin_blobs:
+                candidates[v["blob"]]=plan["hashes"][v["blob"]]
+    with tempfile.TemporaryDirectory() as temp:
+        stash=Path(temp)
+        pinned_objects(candidates,stash)
+        target=f"parts/{part:02d}/receipts.json.gz"
+        plan_sha=hashlib.sha256(Path(plan_path).read_bytes()).hexdigest()
+        for attempt in range(140):
+            current=git_api("git/ref/heads/"+BRANCH)["object"]["sha"]
+            b=urlget(raw(REPO,current,target))
+            if b is not None:
+                seen=json.loads(gzip.decompress(b))
+                if seen["plan"]==plan_sha:break
+            if attempt%8==0:print("Waiting for gallery receipt",part,flush=True)
+            time.sleep(45)
+        else:raise RuntimeError("Primary gallery job did not publish this shard")
+        requested={}
+        for rows in seen["files"].values():
+            for f in rows.values():
+                sha=f["blob"]
+                if f.get("github") and sha not in skin_blobs:requested[sha]=f
+        missing={sha:f["github"] for sha,f in requested.items() if not (stash/sha).exists()}
+        if missing:pinned_objects(missing,stash)
+        output=folder/f"mirrors/{part:02d}";out=output/"originals";out.mkdir(parents=True,exist_ok=True)
+        receipts={}
+        for sha,f in requested.items():
+            data=(stash/sha).read_bytes();meta=image_receipt(data,"png")
+            if any(meta[k]!=f[k] for k in meta):raise ValueError("Gallery and upstream original differ: "+sha)
+            (out/(sha+".png")).write_bytes(data)
+            receipts[sha]={"source":f["github"],"sha256":f["sha256"],"size":len(data)}
+        write(output/"blobs.json.gz",receipts)
+        print("Mirrored",len(receipts),"verified original objects",flush=True)
 
 
 def finish(plan_path,ref,output):
@@ -287,24 +359,44 @@ def finish(plan_path,ref,output):
                         published=tree[file["path"]]
                         if published["sha"]!=file["blob"] or published["size"]!=file["size"]:raise ValueError("Published file differs")
                     by_kind[kind][i]=file
+    mirrors={v["sha"]:(p,v["size"]) for p,v in tree.items() if p.startswith("mirrors/") and "/originals/" in p}
+    earlier={item["blob"]:raw(REPO,plan["skinCommit"],item["path"]) for rows in plan["skin"].values() for item in rows.values()}
     all_files={k:{} for k in GROUPS};missing={k:[] for k in GROUPS}
     for i,row in plan["rows"].items():
         for kind in GROUPS:
-            selected=None
-            for source_id in row["ids"]:
+            selected=None;relation=None
+            for source_id in ([int(i)] if row["skin"] else row["ids"]):
+                candidate=str(source_id)
                 file_id=SWAPS.get(source_id,source_id) if kind in ("body","alternateBody") else source_id
-                skin_source=plan["skin"].get(kind,{}).get(str(source_id))
+                skin_source=plan["skin"].get(kind,{}).get(candidate)
                 if skin_source:
-                    selected=dict(skin_source,github=raw(REPO,plan["skinCommit"],skin_source["path"]),evidence="verified-skin-snapshot");break
-                physical=by_kind[kind].get(str(file_id))
-                if physical:selected=physical;break
-            if not selected and kind=="body":  # The gallery tries its other full artwork before a portrait.
-                for source_id in row["ids"]:
-                    file_id=SWAPS.get(source_id,source_id)
-                    physical=by_kind["alternateBody"].get(str(file_id))
-                    if physical:selected=dict(physical,evidence="full-artwork-fallback");break
+                    selected=dict(skin_source,github=raw(REPO,plan["skinCommit"],skin_source["path"]),evidence="verified-skin-snapshot")
+                    if selected.get("sourceId")!=int(i):relation="shared"
+                else:
+                    physical=by_kind[kind].get(str(file_id))
+                    if physical:selected=dict(physical)
+                    elif kind=="body" and str(file_id) in by_kind["alternateBody"]:
+                        selected=dict(by_kind["alternateBody"][str(file_id)],variantSource="alternateBody")
+                    if selected:
+                        if source_id==int(i)+10000 and source_id in row["ids"][:2]:relation="renumbered"
+                        elif source_id!=int(i):relation="shared"
+                        elif file_id!=source_id:relation="swapped"
+                if selected:break
             if selected:
                 if kind=="alternateBody" and all_files["body"].get(i,{}).get("blob")==selected["blob"]:continue
+                if selected.get("github"):
+                    previous=selected["github"]; sha=selected["blob"]
+                    if sha in earlier:
+                        selected["github"]=earlier[sha]
+                        selected["path"]=selected["github"].split("/",6)[6]
+                    elif sha in mirrors and mirrors[sha][1]==selected["size"]:
+                        selected["path"]=mirrors[sha][0]
+                        del selected["github"]
+                    else:raise ValueError("An upstream asset has not been mirrored: "+sha)
+                    if previous!=selected.get("github") and not previous.startswith("https://raw.githubusercontent.com/"+REPO+"/"):
+                        selected["sources"]=list(dict.fromkeys(selected.get("sources",[])+[previous]))
+                if relation: selected["relation"]=relation
+                selected["shared"]=relation=="shared"
                 all_files[kind][i]=selected
             else:missing[kind].append(int(i))
     doc={"version":1,"commit":ref,"configCommit":CONFIG,"files":all_files,"missing":missing,
@@ -354,6 +446,13 @@ jobs:
         run: python tools/sync_pet_originals.py publish-part --part "$PART" --folder "$RUNNER_TEMP/pets"
 """
 
+MIRROR_WORKFLOW=WORKFLOW.replace("Mirror original pet art","Mirror matching upstream originals").replace(
+    "paths: [plan.json.gz]","paths: [mirror-plan.txt]").replace("max-parallel: 8","max-parallel: 6").replace(
+    "Read original files and record source SHA-256","Read pinned game blobs and match gallery receipts").replace(
+    'PART: ${{ matrix.part }}\n        run: python tools/sync_pet_originals.py worker --part "$PART" --jobs 7',
+    'PART: ${{ matrix.part }}\n          GH_TOKEN: ${{ github.token }}\n        run: python tools/sync_pet_originals.py mirror --part "$PART"').replace(
+    "sync_pet_originals.py publish-part","sync_pet_originals.py publish-mirrors")
+
 
 def git_api(path, payload=None, method=None):
     token=os.environ["GH_TOKEN"]
@@ -363,14 +462,20 @@ def git_api(path, payload=None, method=None):
     with urllib.request.urlopen(request,timeout=80) as response:return json.load(response)
 
 
-def seed(plan):
+def seed(plan,mirror=False):
     try:base=git_api("git/ref/heads/"+BRANCH)["object"]["sha"]
     except urllib.error.HTTPError as ex:
         if ex.code!=404:raise
         base=None
     entries=[]
-    for path,data in (("tools/sync_pet_originals.py",Path(__file__).read_bytes()),("plan.json.gz",plan.read_bytes()),
-                      (".github/workflows/originals.yml",WORKFLOW.encode())):
+    marker=hashlib.sha256(plan.read_bytes()).hexdigest().encode()+b"\n"
+    files=[("tools/sync_pet_originals.py",Path(__file__).read_bytes())]
+    if mirror:
+        if not base:raise ValueError("Original capture has not been started")
+        files.extend([("mirror-plan.txt",marker),(".github/workflows/mirror.yml",MIRROR_WORKFLOW.encode())])
+    else:
+        files.extend([("plan.json.gz",plan.read_bytes()),(".github/workflows/originals.yml",WORKFLOW.encode())])
+    for path,data in files:
         sha=git_api("git/blobs",{"encoding":"base64","content":base64.b64encode(data).decode()})["sha"]
         if sha!=digest(data):raise ValueError("Published input hash differs")
         entries.append({"path":path,"mode":"100644","type":"blob","sha":sha})
@@ -383,9 +488,25 @@ def seed(plan):
     print("Prepared pet-originals",sha,flush=True)
 
 
+def archive_index(index_path):
+    doc=read(index_path);base=git_api("git/ref/heads/"+BRANCH)["object"]["sha"]
+    if doc["commit"]!=base:raise ValueError("Asset branch advanced after index verification")
+    entries=[]
+    for path,data in (("index.json.gz",gzip.compress(encode(doc),mtime=0)),
+                      ("tools/sync_pet_originals.py",Path(__file__).read_bytes())):
+        sha=git_api("git/blobs",{"encoding":"base64","content":base64.b64encode(data).decode()})["sha"]
+        if sha!=digest(data):raise ValueError("Index upload checksum differs")
+        entries.append({"path":path,"mode":"100644","type":"blob","sha":sha})
+    old_tree=git_api("git/commits/"+base)["tree"]["sha"]
+    tree=git_api("git/trees",{"base_tree":old_tree,"tree":entries})["sha"]
+    commit=git_api("git/commits",{"message":"Publish verified monster original-art index","parents":[base],"tree":tree})["sha"]
+    git_api("git/refs/heads/"+BRANCH,{"sha":commit,"force":False},"PATCH")
+    print("Pet snapshot index",commit,"images",base,flush=True)
+
+
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command",choices=["prepare","seed","worker","publish-part","finish"])
+    parser.add_argument("command",choices=["prepare","seed","seed-mirrors","worker","mirror","publish-part","publish-mirrors","finish","archive-index"])
     parser.add_argument("--folder",type=Path,default=WORK)
     parser.add_argument("--plan",type=Path,default=WORK/"plan.json.gz")
     parser.add_argument("--part",type=int)
@@ -395,6 +516,10 @@ if __name__=="__main__":
     arg=parser.parse_args()
     if arg.command=="prepare": prepare(arg.folder)
     elif arg.command=="seed": seed(arg.plan)
+    elif arg.command=="seed-mirrors": seed(arg.plan,True)
     elif arg.command=="worker": worker(arg.plan,arg.folder,arg.part,arg.jobs)
     elif arg.command=="publish-part": publish_part(arg.folder,arg.part)
+    elif arg.command=="mirror": mirror_sources(arg.plan,arg.folder,arg.part)
+    elif arg.command=="publish-mirrors": publish_part(arg.folder,arg.part,True)
+    elif arg.command=="archive-index": archive_index(arg.output)
     else: finish(arg.plan,arg.ref,arg.output)
