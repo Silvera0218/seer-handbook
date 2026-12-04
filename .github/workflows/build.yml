@@ -16,6 +16,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Materialize and verify original Git blobs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python publish_snapshot.py materialize
       - name: Publish original files
         env:

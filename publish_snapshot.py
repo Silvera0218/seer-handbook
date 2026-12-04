@@ -6,6 +6,7 @@ pinned upstream Git blobs; it can also be run locally with the materialize
 command. The Windows program does not need these build tools.
 """
 import argparse
+import base64
 import collections
 import gzip
 import hashlib
@@ -18,6 +19,8 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import urllib.request
+import zipfile
 
 ALLOWED_REPOSITORIES = {"DawnNights/seerh5", "SeerAPI/seer-unity-assets"}
 GROUPS = {"body", "head", "webHead", "half", "webHeadDisplay"}
@@ -127,8 +130,45 @@ def read_source_blobs(repo, ref, objects, temp, dest, files, cards):
         if start%600==0:print(repo,start+len(group),"/",len(shas),flush=True)
 
 
+def receive_staged_files(dest, plan):
+    """Unpack byte-verified transfers submitted through the GitHub Git Data API."""
+    transit=dest/"transit.json"
+    if not transit.is_file():
+        return
+    files=collections.defaultdict(list)
+    for group,rows in plan["capture"]["files"].items():
+        for art,item in rows.items():
+            check_entry(group,art,item)
+            files[item["blob"]].append(item)
+    for chunk in read(transit)["chunks"]:
+        sha=chunk["blob"]
+        if not re.fullmatch("[0-9a-f]{40}",sha):
+            raise ValueError("Invalid transit blob")
+        url=f"https://api.github.com/repos/Silvera0218/seer-handbook/git/blobs/{sha}"
+        headers={"User-Agent":"SeerHandbook-Originals","Accept":"application/vnd.github+json"}
+        if os.environ.get("GH_TOKEN"):
+            headers["Authorization"]="Bearer "+os.environ["GH_TOKEN"]
+        with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=90) as r:
+            packed=base64.b64decode(json.load(r)["content"])
+        if sha_blob(packed)!=sha:
+            raise ValueError("Transfer archive checksum differs")
+        with zipfile.ZipFile(io.BytesIO(packed)) as z:
+            if set(z.namelist())!=set(chunk["files"]):
+                raise ValueError("Unexpected transfer archive contents")
+            for member in chunk["files"]:
+                data=z.read(member)
+                if member not in files or sha_blob(data)!=member:
+                    raise ValueError("Invalid transfer member")
+                for item in files[member]:
+                    verify_bytes(item,data)
+                    target=dest/item["path"];target.parent.mkdir(exist_ok=True)
+                    target.write_bytes(data)
+    transit.unlink()
+
+
 def materialize(dest):
     plan=json.loads(gzip.decompress((dest/"sources.json.gz").read_bytes()))
+    receive_staged_files(dest,plan)
     files=collections.defaultdict(list)
     cards={}
     seen=set()
@@ -179,6 +219,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Materialize and verify original Git blobs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python publish_snapshot.py materialize
       - name: Publish original files
         env:
