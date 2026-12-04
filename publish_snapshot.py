@@ -59,10 +59,10 @@ def verify_bytes(item, data):
         width,height = struct.unpack(">II",data[16:24])
         if item.get("width",width) != width or item.get("height",height) != height:
             raise ValueError("Dimensions differ: " + item["path"])
-        if item["path"].startswith("half/"):
-            return {"width":width,"height":height,"sha256":sha256}
+        return {"width":width,"height":height,"sha256":sha256}
     elif data[:4] != b"RIFF" or data[8:12] != b"WEBP":
         raise ValueError("Not a WebP: " + item["path"])
+    return {"width":item["width"],"height":item["height"],"sha256":sha256}
 
 
 def stage(work, dest):
@@ -196,7 +196,9 @@ def materialize(dest):
     with tempfile.TemporaryDirectory() as temp:
         for (repo,ref),objects in groups.items():
             read_source_blobs(repo,ref,objects,Path(temp),dest,files,cards)
-    (dest/"cards.json").write_text(json.dumps(cards,sort_keys=True,separators=(",",":"))+"\n",encoding="utf8")
+    (dest/"checksums.json").write_text(json.dumps(cards,sort_keys=True,separators=(",",":"))+"\n",encoding="utf8")
+    card_fingerprints={item["blob"]:cards[item["blob"]] for item in plan["capture"]["files"]["half"].values()}
+    (dest/"cards.json").write_text(json.dumps(card_fingerprints,sort_keys=True,separators=(",",":"))+"\n",encoding="utf8")
     total=sum(len(v) for v in plan["capture"]["files"].values())
     print("Verified",total,"files against source hashes",flush=True)
 
