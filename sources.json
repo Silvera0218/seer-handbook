@@ -14,7 +14,8 @@
     "head": 192,
     "suit": 512,
     "cloth": 256,
-    "mark": 192
+    "mark": 192,
+    "half": 768
   },
   "gapChecks": [
     {
@@ -1372,5 +1373,30 @@
       "id": 50003,
       "error": "HTTP Error 404: Not Found"
     }
-  ]
+  ],
+  "portraitCards": [
+    {
+      "kind": "half",
+      "id": "1400728",
+      "source": "https://raw.githubusercontent.com/DawnNights/seerh5/761439b5dbd67532d3aaba41b3f0dc14475d092e/pet/half/1400728.png",
+      "sha256": "dbb022bb8adac8329be955c7a4471cf6a7197aa45cca239b53d2c5c921ee6616"
+    },
+    {
+      "kind": "half",
+      "id": "1400730",
+      "source": "https://raw.githubusercontent.com/DawnNights/seerh5/761439b5dbd67532d3aaba41b3f0dc14475d092e/pet/half/1400730.png",
+      "sha256": "71a546f7b3b8fb170940edbe9988c0ca8583d0aeda5ce9ed39b896722620ec10"
+    },
+    {
+      "kind": "half",
+      "id": "1400731",
+      "source": "https://raw.githubusercontent.com/DawnNights/seerh5/761439b5dbd67532d3aaba41b3f0dc14475d092e/pet/half/1400731.png",
+      "sha256": "db04de8e6a5034866bef6369580e5b66eb1d014ca07a4cc3cd374d1ae30dd452"
+    }
+  ],
+  "originChecks": {
+    "attempted": 271,
+    "http404": 271,
+    "note": "Rechecked the missing source IDs against their public game PNG addresses."
+  }
 }
