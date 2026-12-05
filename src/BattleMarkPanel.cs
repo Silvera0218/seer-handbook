@@ -8,6 +8,7 @@ using System.Windows.Media;
 
 internal sealed class BattleMarkPanel : StackPanel
 {
+    readonly BattleSetupSkin skin;
     readonly BattleCatalog catalog;
     readonly BattleBuild build;
     readonly BattleMode mode;
@@ -19,6 +20,8 @@ internal sealed class BattleMarkPanel : StackPanel
     readonly TextBlock[] panelStats=new TextBlock[6], markStats=new TextBlock[6];
     readonly TextBlock caption=BattleUI.Text("",13,BattleUI.Ink);
     readonly UniformGrid stats=new UniformGrid { Columns=3 };
+    readonly Button compactSummary;
+    bool compact, expanded, previewing;
     internal event Action SlotChanged;
     internal int Slot { get; private set; }
     internal int Equipped { get {return equipped[Slot];} }
@@ -29,12 +32,13 @@ internal sealed class BattleMarkPanel : StackPanel
     }
 
     internal BattleMarkPanel(BattleCatalog catalog,BattleBuild build,int[] ids,int slot,
-        BattleMode mode,bool playerControlled,ArtImages art)
+        BattleMode mode,bool playerControlled,ArtImages art,bool hud=false,bool compactControls=false)
     {
+        skin=new BattleSetupSkin(hud);caption.Foreground=skin.Ink;
         this.catalog=catalog;this.build=build;this.mode=mode;this.playerControlled=playerControlled;
         equipped=(int[])ids.Clone();
         Slot=slot;
-        var heading=BattleUI.Text("装备孔位",14,BattleUI.Ink);
+        var heading=skin.Text("装备孔位",14,skin.Ink);
         heading.FontWeight=FontWeights.SemiBold;
         Children.Add(heading);
         var sockets=new UniformGrid {Columns=3,Margin=new Thickness(0,5,0,12)};
@@ -42,22 +46,22 @@ internal sealed class BattleMarkPanel : StackPanel
         {
             int index=i;
             var content=new StackPanel();
-            var number=numbers[i]=BattleUI.Text("",10,BattleUI.Muted);
+            var number=numbers[i]=skin.Text("",10,skin.Muted);
             number.TextAlignment=TextAlignment.Center;
             content.Children.Add(number);
             var imageBox=new Grid { Height=32 };
             var icon=icons[i]=new BattleIcon(art,"mark",32);
-            var plus=pluses[i]=BattleUI.Text("+",21,BattleUI.Accent);
+            var plus=pluses[i]=skin.Text("+",21,skin.Accent);
             plus.TextAlignment=TextAlignment.Center;
             imageBox.Children.Add(plus);
             imageBox.Children.Add(icon);
-            content.Children.Add(imageBox);
-            var text=names[i]=BattleUI.Text("",11,BattleUI.Ink);
+            content.Children.Add(skin.Hud?BattleSetupLayout.Socket("mark",38,imageBox):imageBox);
+            var text=names[i]=skin.Text("",11,skin.Ink);
             text.TextWrapping=TextWrapping.NoWrap;
             text.TextTrimming=TextTrimming.CharacterEllipsis;
             text.TextAlignment=TextAlignment.Center;
             content.Children.Add(text);
-            var button=BattleUI.Button("",()=>Select(index),false);
+            var button=skin.Button("",()=>Select(index),false);
             button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             button.Content=content;button.Margin=new Thickness(1);button.Padding=new Thickness(2,3,2,3);
             slots[i]=button;
@@ -66,19 +70,41 @@ internal sealed class BattleMarkPanel : StackPanel
         Children.Add(sockets);
         caption.FontWeight=FontWeights.SemiBold;
         Children.Add(caption);
+        if(skin.Hud || compactControls) {
+            compactSummary=skin.Button("",()=>{expanded=!expanded;ShowSummary();},false);
+            compactSummary.HorizontalContentAlignment=HorizontalAlignment.Left;
+            compactSummary.Visibility=Visibility.Collapsed;
+            Children.Add(compactSummary);
+        }
         for(int i=0;i<6;i++)
         {
             var cell=new StackPanel {Margin=new Thickness(2,4,2,3)};
-            cell.Children.Add(BattleUI.Text(BattleCatalog.Names[i],11,BattleUI.Muted));
-            panelStats[i]=BattleUI.Text("",16,BattleUI.Ink);
+            cell.Children.Add(skin.Text(BattleCatalog.Names[i],11,skin.Muted));
+            panelStats[i]=skin.Text("",16,skin.Ink);
             panelStats[i].FontWeight=FontWeights.SemiBold;
             cell.Children.Add(panelStats[i]);
-            markStats[i]=BattleUI.Text("",11,BattleUI.Accent);
+            markStats[i]=skin.Text("",11,skin.Accent);
             cell.Children.Add(markStats[i]);
             stats.Children.Add(cell);
         }
         Children.Add(stats);
         SizeChanged+=(s,e)=>{int count=ActualWidth>=352?6:3;if(stats.Columns!=count)stats.Columns=count;};
+    }
+
+    internal void SetCompact(bool value)
+    {
+        if(compactSummary==null || compact==value)return;
+        compact=value;ShowSummary();
+    }
+
+    void ShowSummary()
+    {
+        if(compactSummary==null)return;
+        caption.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+        compactSummary.Visibility=compact?Visibility.Visible:Visibility.Collapsed;
+        compactSummary.Content=(previewing?"试装后六维":"当前六维")+(expanded?"  ▴":"  ▾");
+        AutomationProperties.SetName(compactSummary,expanded?"收起试装六维":"查看试装六维");
+        stats.Visibility=compact && !expanded?Visibility.Collapsed:Visibility.Visible;
     }
 
     void Select(int index)
@@ -96,7 +122,7 @@ internal sealed class BattleMarkPanel : StackPanel
         {
             BattleMark mark;
             catalog.Marks.TryGetValue(ids[i],out mark);
-            MarkFilterWindow.Select(slots[i],i==Slot);
+            skin.Select(slots[i],i==Slot);
             icons[i].SetItem(ids[i]);
             pluses[i].Visibility=mark==null?Visibility.Visible:Visibility.Collapsed;
             names[i].Text=mark==null?"空槽":mark.Name;
@@ -111,8 +137,9 @@ internal sealed class BattleMarkPanel : StackPanel
             build.MarkIds=ids;
             try {panel=catalog.Stats(build,mode,playerControlled);} catch(FormatException) {}
         }
-        bool change=candidate.HasValue && candidate.Value!=Equipped;
-        caption.Text=(change?"试装后面板":"当前面板")+" · 满级刻印";
+        previewing=candidate.HasValue && candidate.Value!=Equipped;
+        caption.Text=(previewing?"试装后面板":"当前面板")+" · 满级刻印";
+        ShowSummary();
         for(int i=0;i<6;i++)
         {
             int points=ids.Where(id=>catalog.Marks.ContainsKey(id)).Sum(id=>catalog.Marks[id].Stats[i]);

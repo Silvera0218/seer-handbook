@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
-using System.Text;
 
 public sealed class BattleFighter
 {
@@ -265,21 +263,6 @@ public static class BattleEngine
         return string.Join("、", labels);
     }
 
-    static int PickSlot(BattleFighter fighter, BattlePolicy policy, int selected)
-    {
-        if (policy == BattlePolicy.Selected) return selected >= 0 && selected < 5 && fighter.Pp[selected] > 0 ? selected : -1;
-        for (int offset = 0; offset < 5; offset++)
-        {
-            int slot = (fighter.NextSlot + offset) % 5;
-            if (fighter.Pp[slot] > 0)
-            {
-                fighter.NextSlot = (slot + 1) % 5;
-                return slot;
-            }
-        }
-        return -1;
-    }
-
     static bool LeftActsFirst(BattleSkill leftMove, BattleSkill rightMove, BattleFighter left, BattleFighter right, bool leftOwnsRoom)
     {
         if (rightMove == null) return true;
@@ -294,7 +277,7 @@ public static class BattleEngine
         PrepareRound(source, target, sourceMove, targetMove, sourceOwnsRoom, 1);
     }
 
-    static bool PrepareRound(BattleFighter left, BattleFighter right, BattleSkill lm, BattleSkill rm, bool leftOwnsRoom, int round)
+    internal static bool PrepareRound(BattleFighter left, BattleFighter right, BattleSkill lm, BattleSkill rm, bool leftOwnsRoom, int round)
     {
         PrepareSide(left, right, round);
         PrepareSide(right, left, round);
@@ -422,7 +405,7 @@ public static class BattleEngine
         }
     }
 
-    static void RoundEnd(BattleFighter fighter, BattleFighter opponent, List<string> notes)
+    internal static void RoundEnd(BattleFighter fighter, BattleFighter opponent, List<string> notes)
     {
         if (fighter.Hp <= 0) return;
         var gear = fighter.Gear;
@@ -464,14 +447,14 @@ public static class BattleEngine
         }
     }
 
-    static string Act(BattleCatalog db, BattleFighter user, BattleFighter target, int slot, Random rng)
+    internal static BattleRoundAction Act(BattleCatalog db, BattleFighter user, BattleFighter target, int slot,
+                                          bool isLeft, Random rng)
     {
-        if (slot < 0) return user.Pet.Name + "　PP 已耗尽";
+        if (slot < 0) return new BattleRoundAction(isLeft, user, slot, null, new List<string> { "PP 已耗尽" });
         var move = db.Moves[user.Build.MoveIds[slot]];
         user.Gear.UsedMove = true;
         user.Gear.UsedAttack = move.IsAttack;
         user.Pp[slot]--;
-        string label = user.Pet.Name + " · " + move.Name;
         var notes = new List<string>();
         if (move.IsAttack && user.Gear.Get("VenomChance") > 0)
         {
@@ -484,13 +467,13 @@ public static class BattleEngine
                 user.Gear.VenomRoundBoost = user.Gear.Get("VenomMissRed");
                 notes.Add("毒液未造成百分比伤害，本回合攻击增伤" + user.Gear.VenomRoundBoost + "%");
             }
-            if (target.Hp == 0) return label + "　" + string.Join(" · ", notes);
+            if (target.Hp == 0) return new BattleRoundAction(isLeft, user, slot, move, notes);
         }
         if (rng.NextDouble() * 100 >= Accuracy(user, target, move))
         {
             if (move.IsAttack) user.Gear.AttackUses++;
             notes.Add("未命中");
-            return label + "　" + string.Join(" · ", notes);
+            return new BattleRoundAction(isLeft, user, slot, move, notes, missed: true);
         }
         int[] range = HitRange(move);
         int hits = range[0] == range[1] ? range[0] : rng.Next(range[0], range[1] + 1);
@@ -520,7 +503,7 @@ public static class BattleEngine
         else user.Gear.StatusUses = Math.Min(3, user.Gear.StatusUses+1);
         if (move.Hidden || move.Effects.Any(e => !Supports(e))) notes.Add("部分特效未计");
         if (notes.Count == 0) notes.Add("无面板伤害");
-        return label + "　" + string.Join(" · ", notes);
+        return new BattleRoundAction(isLeft, user, slot, move, notes, move.IsAttack ? (int?)red : null, critical, hits);
     }
 
     public static BattleResult Simulate(BattleCatalog db, BattleBuild a, BattleBuild b,
@@ -538,49 +521,11 @@ public static class BattleEngine
     public static BattleResult Simulate(BattleCatalog db, BattleBuild a, BattleBuild b,
                                        int slotA, int slotB, BattlePolicy policy, int seed, bool leftOwnsRoom, BattleMode mode)
     {
-        var left = new BattleFighter(db, a, mode, true);
-        var right = new BattleFighter(db, b, mode, mode == BattleMode.PvP);
-        if (left.Pp.All(v => v == 0) || right.Pp.All(v => v == 0))
-            throw new FormatException("双方各需至少一个有 PP 的技能。");
-        if (policy == BattlePolicy.Selected && (slotA < 0 || slotA >= 5 || left.Pp[slotA] == 0 ||
-                                              slotB < 0 || slotB >= 5 || right.Pp[slotB] == 0))
-            throw new FormatException("请为双方选择可用的出战技能。");
-        var result = new BattleResult();
-        var rng = new Random(seed);
-        for (int round = 1; round <= 100; round++)
-        {
-            int ls = PickSlot(left, policy, slotA), rs = PickSlot(right, policy, slotB);
-            if (ls < 0 && rs < 0) break;
-            var lm = ls < 0 ? null : db.Moves[a.MoveIds[ls]];
-            var rm = rs < 0 ? null : db.Moves[b.MoveIds[rs]];
-            bool first = PrepareRound(left, right, lm, rm, leftOwnsRoom, round);
-            var opening = first ? left : right;
-            var reply = first ? right : left;
-            var entry = new StringBuilder();
-            entry.AppendLine("第 " + round + " 回合");
-            entry.AppendLine((first ? "我方　" : "对方　") + Act(db, opening, reply, first ? ls : rs, rng));
-            if (opening.Hp > 0 && reply.Hp > 0)
-                entry.AppendLine((first ? "对方　" : "我方　") + Act(db, reply, opening, first ? rs : ls, rng));
-            var end = new List<string>();
-            RoundEnd(opening, reply, end);
-            RoundEnd(reply, opening, end);
-            if (end.Count != 0) entry.AppendLine("回合结束　" + string.Join(" · ", end));
-            if (round == 1)
-            {
-                foreach (var note in left.Gear.Notes) entry.AppendLine("我方　" + note);
-                foreach (var note in right.Gear.Notes) entry.AppendLine("对方　" + note);
-            }
-            entry.AppendFormat("剩余体力　我方 {0}/{1}　对方 {2}/{3}", left.Hp, left.Stats[5], right.Hp, right.Stats[5]);
-            result.Log.Add(entry.ToString());
-            result.Rounds = round;
-            if (left.Hp == 0 || right.Hp == 0) break;
-        }
-        result.LeftHp = left.Hp;
-        result.RightHp = right.Hp;
-        if (left.Hp == 0 && right.Hp == 0) result.Outcome = "双方倒下";
-        else if (right.Hp == 0) result.Outcome = "我方获胜";
-        else if (left.Hp == 0) result.Outcome = "对方获胜";
-        else result.Outcome = result.Rounds == 100 ? "达到回合上限" : "可用 PP 耗尽";
+        var session = new BattleSession(db, a, b, seed, leftOwnsRoom, mode);
+        while (!session.Finished) session.StepAuto(policy, slotA, slotB);
+        var last = session.Current;
+        var result = new BattleResult { LeftHp = last.Left.Hp, RightHp = last.Right.Hp, Rounds = last.Round, Outcome = last.Outcome };
+        result.Log.AddRange(session.History.Skip(1).Select(frame => frame.Log));
         return result;
     }
 }

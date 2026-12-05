@@ -64,34 +64,39 @@ internal sealed class BattleGearSlot
 {
     internal readonly Button Button;
     readonly string label;
+    readonly BattleSetupSkin skin;
     readonly BattleIcon icon;
     readonly TextBlock name;
     readonly TextBlock add;
 
-    internal BattleGearSlot(ArtImages art, string kind, string label, Action choose)
+    internal BattleGearSlot(ArtImages art, string kind, string label, Action choose,BattleSetupSkin skin)
     {
         this.label = label;
-        Button = BattleUI.Button("", choose, false);
+        this.skin=skin;
+        Button = skin.Button("", choose, false);
         Button.Margin = new Thickness(2);
         Button.MinHeight = 112;
         Button.Padding = new Thickness(4,5,4,5);
         Button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        if(skin.Hud){Button.BorderThickness=new Thickness(0,0,0,1);Button.BorderBrush=Brushes.Transparent;}
         var stack = new StackPanel();
-        var caption = BattleUI.Text(label, 11, BattleUI.Muted);
+        var caption = skin.Text(label, 11, skin.Muted);
         caption.TextAlignment = TextAlignment.Center;
         stack.Children.Add(caption);
-        icon = new BattleIcon(art, kind, 57);
-        add = BattleUI.Text("+",27,BattleUI.Accent);
+        icon = new BattleIcon(art, kind, skin.Hud?45:57);
+        add = skin.Text("+",27,skin.Accent);
         add.HorizontalAlignment = HorizontalAlignment.Center;
         add.TextAlignment = TextAlignment.Center;
         var center = new Grid();
         center.Children.Add(add);
         center.Children.Add(icon);
-        var socket = new Border { Child=center, Width=63, Height=63, Margin=new Thickness(0,3,0,3),
-            Background=Brushes.White, BorderBrush=BattleUI.Line, BorderThickness=new Thickness(1),
-            CornerRadius=new CornerRadius(13), HorizontalAlignment=HorizontalAlignment.Center };
+        var socket = new Border { Child=skin.Hud?BattleSetupLayout.Socket(kind,65,center):center,
+            Width=skin.Hud?65:63,Height=skin.Hud?65:63,Margin=new Thickness(0,3,0,3),
+            Background=skin.Surface, BorderBrush=skin.Line, BorderThickness=new Thickness(1),
+            CornerRadius=new CornerRadius(skin.Hud?3:13), HorizontalAlignment=HorizontalAlignment.Center };
+        if(skin.Hud){socket.BorderThickness=new Thickness(0);socket.Background=Brushes.Transparent;}
         stack.Children.Add(socket);
-        name = BattleUI.Text("选择", 13, BattleUI.Ink);
+        name = skin.Text("选择", 13, skin.Ink);
         name.TextAlignment = TextAlignment.Center;
         name.FontWeight = FontWeights.SemiBold;
         stack.Children.Add(name);
@@ -102,12 +107,24 @@ internal sealed class BattleGearSlot
     internal void SetItem(int id, string itemName, string info)
     {
         icon.SetItem(id);
-        add.Visibility = id==0 ? Visibility.Visible : Visibility.Collapsed;
-        name.Text = id == 0 ? "选择" : itemName;
-        name.Foreground = id == 0 ? BattleUI.Accent : BattleUI.Ink;
-        Button.Background = id == 0 ? BattleUI.Paper : Brushes.White;
-        Button.ToolTip = id == 0 ? "选择" + label : itemName + (string.IsNullOrWhiteSpace(info) ? "" : "\n" + info);
-        AutomationProperties.SetName(Button, label + "，" + (id == 0 ? "空槽" : itemName));
+        Update(id==0,itemName,info);
+    }
+
+    internal void SetTitle(BattleBonusChoice title)
+    {
+        if(title!=null && title.TitleArtId>0)icon.SetItem("title",title.TitleArtId,"achieve",title.AchievementIconId);
+        else icon.SetItem("achieve",title==null?0:title.AchievementIconId,null,0);
+        Update(title==null,title==null?null:title.Name,title==null?null:title.Description);
+    }
+
+    void Update(bool vacant,string itemName,string info)
+    {
+        add.Visibility=vacant?Visibility.Visible:Visibility.Collapsed;
+        name.Text=vacant?"选择":itemName;
+        name.Foreground=vacant?skin.Accent:skin.Ink;
+        Button.Background=skin.Hud?Brushes.Transparent:vacant?skin.Canvas:skin.Surface;
+        Button.ToolTip=vacant?"选择"+label:itemName+(string.IsNullOrWhiteSpace(info)?"":"\n"+info);
+        AutomationProperties.SetName(Button,label+"，"+(vacant?"空槽":itemName));
     }
 }
 
@@ -153,6 +170,8 @@ internal sealed class BattleInventoryList : ListBox
 internal sealed class BattleInventoryPicker : Window
 {
     readonly ArtImages art;
+    readonly BattleSetupSkin skin;
+    readonly bool staged;
     readonly string kind;
     readonly BattleChoice[] all;
     int equipped;
@@ -163,9 +182,14 @@ internal sealed class BattleInventoryPicker : Window
     readonly Button[] gearFilters=new Button[3];
     int gearCategory;
     Button filterButton, moreCorners;
+    readonly Button[] ownerOptions=new Button[3],sortOptions=new Button[6];
+    FrameworkElement inlineFilters,markCard;
+    bool compactMarks,pendingRemoval;
     readonly TextBox search;
     readonly BattleInventoryList grid;
     readonly TextBlock detail, empty;
+    BattleIcon inspectionIcon;
+    TextBlock itemClass, sourceText, calculationText;
     readonly Button accept, remove;
     BattleChoice candidate;
     List<BattleChoice> matches;
@@ -184,20 +208,23 @@ internal sealed class BattleInventoryPicker : Window
         all = choices.ToArray();
         candidate = all.FirstOrDefault(x => x.Id == selected);
         Owner = owner;
-        HandbookTheme.Apply(this);
+        skin=BattleSetupSkin.From(owner);
+        staged=skin.UseCompactActions(owner);
+        skin.Apply(this);
         Title = title;
-        Width = Math.Min(marks==null?636:905, SystemParameters.WorkArea.Width);
+        Width = Math.Min(marks==null?(skin.Hud?845:636):905, SystemParameters.WorkArea.Width);
         Height = Math.Min(marks==null?584:670, SystemParameters.WorkArea.Height);
         MinWidth = Math.Min(320, Width);
         MinHeight = Math.Min(marks==null?350:560, Height);
+        skin.FitOwner(this);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         FontFamily = new FontFamily("Microsoft YaHei UI");
-        Background = BattleUI.Paper;
+        Background = skin.Canvas;
         UseLayoutRounding = true;
         var root = new DockPanel { Margin = new Thickness(16) };
         Content = root;
-        search = BattleUI.NumberBox("搜索装备名称或编号");
-        var field = BattleUI.Field("搜索名称或编号", search);
+        search = skin.Box("搜索装备名称或编号");
+        var field = skin.Field("搜索名称或编号", search);
         field.Margin = new Thickness(0,0,0,10);
         DockPanel.SetDock(field,Dock.Top);
         root.Children.Add(field);
@@ -207,7 +234,7 @@ internal sealed class BattleInventoryPicker : Window
             string[] labels={"全部"+name,"能力"+name,"外观"+name};
             for(int i=0;i<labels.Length;i++) {
                 int choice=i;
-                var button=BattleUI.Button(labels[i],()=>{gearCategory=choice;Filter();},false);
+                var button=skin.Button(labels[i],()=>{gearCategory=choice;Filter();},false);
                 gearFilters[i]=button;button.Margin=new Thickness(2,0,2,0);bar.Children.Add(button);
             }
             DockPanel.SetDock(bar,Dock.Top);root.Children.Add(bar);
@@ -215,7 +242,7 @@ internal sealed class BattleInventoryPicker : Window
         if(marks!=null)
         {
             var bar=new DockPanel { Margin=new Thickness(0,0,0,8) };
-            filterButton=BattleUI.Button("筛选",OpenMarkFilter,false);
+            filterButton=skin.Button("筛选",OpenMarkFilter,false);
             filterButton.Margin=new Thickness(5,0,0,0);
             DockPanel.SetDock(filterButton,Dock.Right);
             bar.Children.Add(filterButton);
@@ -224,21 +251,23 @@ internal sealed class BattleInventoryPicker : Window
             for(int i=0;i<corners.Length;i++)
             {
                 int index=i;
-                var button=BattleUI.Button(captions[i],()=>{FilterState.Corners=corners[index];Filter();},false);
+                var button=skin.Button(captions[i],()=>{FilterState.Corners=corners[index];Filter();},false);
                 button.Padding=new Thickness(3);
                 button.Margin=new Thickness(1);
                 cornerButtons[i]=button;
                 categories.Children.Add(button);
             }
-            moreCorners=BattleUI.Button("更多 ▾",OpenMoreCorners,false);
+            moreCorners=skin.Button("更多 ▾",OpenMoreCorners,false);
             moreCorners.Padding=new Thickness(1);
             moreCorners.Margin=new Thickness(1);
             moreCorners.ToolTip="一角、六角";
             var extra=new ContextMenu { PlacementTarget=moreCorners,Placement=PlacementMode.Bottom,
                 FontFamily=FontFamily,MinWidth=88 };
+            if(skin.Hud){extra.Background=skin.Surface;extra.Foreground=skin.Ink;extra.BorderBrush=skin.Line;}
             foreach(int horns in new[]{1,6})
             {
                 var item=new MenuItem {Header=horns==1?"一角":"六角",Tag=horns,IsCheckable=true};
+                if(skin.Hud){item.Background=skin.Surface;item.Foreground=skin.Ink;item.MinHeight=34;}
                 item.Click+=(s,e)=>{FilterState.Corners=(int)item.Tag;Filter();};
                 extra.Items.Add(item);
             }
@@ -247,28 +276,31 @@ internal sealed class BattleInventoryPicker : Window
             bar.Children.Add(categories);
             DockPanel.SetDock(bar,Dock.Top);
             root.Children.Add(bar);
+            if(staged) {
+                inlineFilters=BuildFilters();inlineFilters.Visibility=Visibility.Collapsed;
+                DockPanel.SetDock(inlineFilters,Dock.Top);root.Children.Add(inlineFilters);
+            }
         }
 
         var footer = new StackPanel { Margin = new Thickness(0,8,0,0) };
-        detail = BattleUI.Text("",12,BattleUI.Muted);
+        detail = skin.Text("",12,skin.Muted);
         var detailScroll = new ScrollViewer { Content=detail, MaxHeight=72,
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
-        footer.Children.Add(detailScroll);
+        bool inspectGear=skin.Hud && marks==null;
+        if(!inspectGear)footer.Children.Add(detailScroll);
         var actions = new DockPanel { Margin=new Thickness(0,8,0,0) };
-        remove = BattleUI.Button("卸下", () => { Result=0; DialogResult=true; }, false);
+        remove = skin.Button("卸下", ToggleRemoval, false);
         remove.IsEnabled = equipped != 0;
-        remove.HorizontalAlignment = HorizontalAlignment.Left;
-        DockPanel.SetDock(remove,Dock.Left);
-        actions.Children.Add(remove);
-        var right = new StackPanel { Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Right };
-        var cancel = BattleUI.Button("取消", Close, false);
-        cancel.Margin = new Thickness(0,0,6,0);
-        right.Children.Add(cancel);
-        accept = BattleUI.Button("装备", Confirm, true);
+        var cancel = skin.Button("取消", Close, false);
+        accept = skin.Button("装备", Confirm, true);
         accept.IsDefault = true;
-        right.Children.Add(accept);
-        actions.Children.Add(right);
-        footer.Children.Add(actions);
+        if(staged)footer.Children.Add(BattleSetupLayout.PickerActions(remove,cancel,accept,skin));
+        else {
+            DockPanel.SetDock(remove,Dock.Left);remove.HorizontalAlignment=HorizontalAlignment.Left;actions.Children.Add(remove);
+            var right=new StackPanel {Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
+            cancel.Margin=new Thickness(0,0,6,0);right.Children.Add(cancel);right.Children.Add(accept);
+            actions.Children.Add(right);footer.Children.Add(actions);
+        }
         DockPanel.SetDock(footer,Dock.Bottom);
         root.Children.Add(footer);
 
@@ -276,16 +308,21 @@ internal sealed class BattleInventoryPicker : Window
         grid = new BattleInventoryList(this);
         AutomationProperties.SetName(grid, "装备背包");
         center.Children.Add(grid);
-        empty = BattleUI.Text("没有匹配的装备",14,BattleUI.Muted);
+        empty = skin.Text("没有匹配的装备",14,skin.Muted);
         empty.HorizontalAlignment = HorizontalAlignment.Center;
         center.Children.Add(empty);
-        if(marks==null)root.Children.Add(center);
+        if(inspectGear) {
+            // detail belongs to the inspection header when there is a dedicated gear pane.
+            detailScroll.Content=null;
+            root.Children.Add(WithInspection(center));
+        } else if(marks==null)root.Children.Add(center);
         else
         {
             var columns=BattleUI.Columns(-1,9,243);
             columns.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
             columns.RowDefinitions.Add(new RowDefinition {Height=new GridLength(1,GridUnitType.Star)});
-            var card=BattleUI.Card(marks);
+            var card=skin.Card(marks);
+            markCard=card;
             card.VerticalAlignment=VerticalAlignment.Top;
             card.Padding=new Thickness(10);
             BattleUI.Place(columns,center,0);
@@ -294,6 +331,8 @@ internal sealed class BattleInventoryPicker : Window
             root.Children.Add(columns);
             columns.SizeChanged+=(s,e)=>{
                 bool narrow=columns.ActualWidth<621;
+                marks.SetCompact(narrow);
+                compactMarks=narrow;ShowFilterLayout();
                 Grid.SetColumnSpan(card,narrow?3:1);
                 Grid.SetColumnSpan(center,narrow?3:1);
                 Grid.SetRow(center,narrow?1:0);
@@ -302,6 +341,7 @@ internal sealed class BattleInventoryPicker : Window
                 card.Margin=narrow?new Thickness(0,0,0,5):new Thickness(0);
             };
             marks.SlotChanged+=()=>{
+                pendingRemoval=false;
                 equipped=marks.Equipped;
                 candidate=all.FirstOrDefault(x=>x.Id==equipped);
                 remove.IsEnabled=equipped!=0;
@@ -315,16 +355,89 @@ internal sealed class BattleInventoryPicker : Window
             if (count != Columns) { Columns=count; BindRows(); }
         };
         search.TextChanged += (s,e) => Filter();
+        search.PreviewKeyDown+=(s,e)=>{
+            if(e.Key==Key.Down && matches.Count>0){FocusChoice(0);e.Handled=true;}
+        };
         PreviewKeyDown += (s,e) => { if (e.Key == Key.Escape) { Close(); e.Handled=true; } };
         Loaded += (s,e) => search.Focus();
     }
 
+    Grid WithInspection(Grid inventory)
+    {
+        var contents=new StackPanel();
+        var header=new DockPanel();
+        inspectionIcon=new BattleIcon(art,kind,65);
+        inspectionIcon.Margin=new Thickness(0,0,9,0);
+        DockPanel.SetDock(inspectionIcon,Dock.Left);header.Children.Add(inspectionIcon);
+        var headings=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
+        itemClass=skin.Text("",11,skin.Accent);headings.Children.Add(itemClass);
+        detail.FontSize=18;detail.FontWeight=FontWeights.SemiBold;detail.Foreground=skin.Ink;
+        headings.Children.Add(detail);header.Children.Add(headings);contents.Children.Add(header);
+        sourceText=skin.Text("",13,skin.Ink);sourceText.Margin=new Thickness(0,10,0,0);
+        contents.Children.Add(sourceText);
+        calculationText=skin.Text("",12,skin.Muted);calculationText.Margin=new Thickness(0,6,0,0);
+        contents.Children.Add(calculationText);
+        var pane=skin.Card(new ScrollViewer {Content=contents,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+        var layout=BattleUI.Columns(-1,8,242);
+        layout.RowDefinitions.Add(new RowDefinition());
+        layout.RowDefinitions.Add(new RowDefinition{Height=new GridLength(0)});
+        BattleUI.Place(layout,inventory,0);BattleUI.Place(layout,pane,2);
+        layout.SizeChanged+=(s,e)=>{
+            if(!e.WidthChanged)return;
+            bool compact=e.NewSize.Width<640;
+            Grid.SetColumnSpan(inventory,compact?3:1);
+            Grid.SetColumn(pane,compact?0:2);Grid.SetColumnSpan(pane,compact?3:1);
+            Grid.SetRow(pane,compact?1:0);
+            layout.RowDefinitions[1].Height=compact?new GridLength(.52,GridUnitType.Star):new GridLength(0);
+            pane.Margin=new Thickness(0,compact?6:0,0,0);
+        };
+        return layout;
+    }
+
     void OpenMarkFilter()
     {
+        if(inlineFilters!=null) {
+            inlineFilters.Visibility=inlineFilters.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
+            ShowFilterLayout();Filter();
+            return;
+        }
         var next=MarkFilterWindow.Pick(this,FilterState);
         if(next==null)return;
         FilterState=next;
         Filter();
+    }
+
+    StackPanel BuildFilters()
+    {
+        var groups=new StackPanel {Margin=new Thickness(0,0,0,8)};
+        groups.Children.Add(FilterGroup("归属",MarkFilterState.Owners,ownerOptions,i=>FilterState.Owner=i));
+        groups.Children.Add(FilterGroup("排序",MarkFilterState.Sorts,sortOptions,i=>FilterState.Sort=i));
+        return groups;
+    }
+
+    Grid FilterGroup(string name,string[] options,Button[] controls,Action<int> choose)
+    {
+        var row=BattleUI.Columns(37,-1);
+        BattleUI.Place(row,skin.Text(name,12,skin.Muted),0);
+        var choices=new UniformGrid {Columns=options.Length};
+        for(int i=0;i<options.Length;i++) {
+            int index=i;
+            var button=skin.Button(options[i],()=>{choose(index);Filter();},false);
+            button.Padding=new Thickness(1);button.MinHeight=40;
+            AutomationProperties.SetName(button,name+" "+options[i]);
+            controls[i]=button;choices.Children.Add(button);
+        }
+        if(options.Length==6)choices.SizeChanged+=(s,e)=>{
+            if(e.WidthChanged)choices.Columns=e.NewSize.Width<275?3:6;
+        };
+        BattleUI.Place(row,choices,1);return row;
+    }
+
+    void ShowFilterLayout()
+    {
+        if(inlineFilters==null || markCard==null)return;
+        markCard.Visibility=compactMarks && inlineFilters.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
     }
 
     void OpenMoreCorners()
@@ -338,19 +451,24 @@ internal sealed class BattleInventoryPicker : Window
         var matching=all.Where(x=>x.Label.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0 || x.Id.ToString().Contains(query));
         if(gearFilters[0]!=null) {
             if(gearCategory!=0)matching=matching.Where(x=>x.IsAbility==(gearCategory==1));
-            for(int i=0;i<gearFilters.Length;i++)MarkFilterWindow.Select(gearFilters[i],i==gearCategory);
+            for(int i=0;i<gearFilters.Length;i++)skin.Select(gearFilters[i],i==gearCategory);
         }
         if(markPanel!=null)
         {
             matching=matching.Where(x=>markPanel.CanEquip(x.Mark) && FilterState.Matches(x.Mark.Horns,x.Mark.Owners.Length!=0));
-            for(int i=0;i<corners.Length;i++)MarkFilterWindow.Select(cornerButtons[i],FilterState.Corners==corners[i]);
+            for(int i=0;i<corners.Length;i++)skin.Select(cornerButtons[i],FilterState.Corners==corners[i]);
             bool more=FilterState.Corners==1 || FilterState.Corners==6;
             moreCorners.Content=more?(FilterState.Corners==1?"一角 ▾":"六角 ▾"):"更多 ▾";
             AutomationProperties.SetName(moreCorners,more?"其他角数，已选"+moreCorners.Content:"更多角数，一角或六角");
-            MarkFilterWindow.Select(moreCorners,more);
+            skin.Select(moreCorners,more);
             foreach(MenuItem item in moreCorners.ContextMenu.Items)item.IsChecked=(int)item.Tag==FilterState.Corners;
             filterButton.Content=FilterState.Owner!=0 || FilterState.Sort!=0?"已筛选":"筛选";
             filterButton.ToolTip=MarkFilterState.Owners[FilterState.Owner]+" · "+MarkFilterState.Sorts[FilterState.Sort];
+            if(inlineFilters!=null) {
+                if(inlineFilters.Visibility==Visibility.Visible)filterButton.Content="收起";
+                for(int i=0;i<ownerOptions.Length;i++)skin.Select(ownerOptions[i],i==FilterState.Owner);
+                for(int i=0;i<sortOptions.Length;i++)skin.Select(sortOptions[i],i==FilterState.Sort);
+            }
         }
         matches=matching.OrderByDescending(x=>x.Id.ToString()==query || x.Label==query)
             .ThenByDescending(x=>markPanel==null?0:FilterState.Score(x.Mark.Stats)).ToList();
@@ -372,24 +490,73 @@ internal sealed class BattleInventoryPicker : Window
 
     void RefreshSelection()
     {
-        accept.IsEnabled = candidate != null;
+        accept.IsEnabled = pendingRemoval || candidate != null;
+        if(staged) {
+            bool unchanged=candidate!=null && candidate.Id==equipped;
+            accept.Content=pendingRemoval?"确认卸下":unchanged?"完成":
+                markPanel!=null?"装备到第 "+(markPanel.Slot+1)+" 孔":kind=="suit"?"穿上套装":"戴上目镜";
+            accept.IsDefault=!pendingRemoval;
+            remove.Content=pendingRemoval?"撤销卸下":"卸下";
+            remove.Visibility=equipped==0?Visibility.Collapsed:Visibility.Visible;
+        }
         detail.Text = candidate == null ? "" : candidate.Label + "   #" + candidate.Id +
             (string.IsNullOrEmpty(candidate.Info) ? "" : "\n"+candidate.Info);
         detail.ToolTip = candidate == null ? null : candidate.Original ?? detail.Text;
-        if(markPanel!=null)markPanel.Preview(candidate==null?(int?)null:candidate.Id);
+        if(inspectionIcon!=null) {
+            string label=kind=="suit"?"套装":"目镜";
+            detail.Text=candidate==null?"选择"+label:candidate.Label;
+            itemClass.Text=candidate==null?"":(candidate.IsAbility?"能力":"外观")+label+"　#"+candidate.Id;
+            sourceText.Text=candidate==null?"":candidate.Original;
+            calculationText.Text=candidate==null || !candidate.IsAbility?"":candidate.Info;
+            inspectionIcon.SetItem(candidate==null?0:candidate.ArtId!=0?candidate.ArtId:candidate.Id);
+        }
+        if(pendingRemoval) {
+            var worn=all.FirstOrDefault(x=>x.Id==equipped);
+            detail.Text="待卸下　"+(worn==null?"":worn.Label);
+            if(inspectionIcon!=null && worn!=null)inspectionIcon.SetItem(worn.ArtId!=0?worn.ArtId:worn.Id);
+        }
+        if(markPanel!=null)markPanel.Preview(pendingRemoval?0:candidate==null?(int?)null:candidate.Id);
         if (SelectionUpdated != null) SelectionUpdated();
     }
 
     void Confirm()
     {
-        if (candidate == null) return;
-        Result = candidate.Id;
+        if (!pendingRemoval && candidate == null) return;
+        if(staged && !pendingRemoval && candidate.Id==equipped){DialogResult=true;return;}
+        Result = pendingRemoval?0:candidate.Id;
         DialogResult = true;
+    }
+
+    void ToggleRemoval()
+    {
+        if(!staged){Result=0;DialogResult=true;return;}
+        pendingRemoval=!pendingRemoval;
+        candidate=pendingRemoval?null:all.FirstOrDefault(x=>x.Id==equipped);
+        RefreshSelection();
+    }
+
+    void TryChoice(BattleChoice choice)
+    {
+        pendingRemoval=false;candidate=choice;RefreshSelection();
+    }
+
+    void FocusChoice(int index)
+    {
+        if(index<0 || index>=matches.Count)return;
+        var choice=matches[index];
+        TryChoice(choice);
+        grid.ScrollIntoView(grid.Items[index/Columns]);
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(()=>{
+            if(!IsVisible || index>=matches.Count || matches[index]!=choice)return;
+            var row=grid.ItemContainerGenerator.ContainerFromIndex(index/Columns) as ListBoxItem;
+            var cells=row==null?null:row.Content as UniformGrid;
+            if(cells!=null && index%Columns<cells.Children.Count)cells.Children[index%Columns].Focus();
+        }));
     }
 
     internal Button MakeTile(BattleChoice choice)
     {
-        var button = BattleUI.Button("", () => { candidate=choice; RefreshSelection(); }, false);
+        var button = skin.Button("", () => TryChoice(choice), false);
         button.Margin = new Thickness(3);
         button.Padding = new Thickness(3);
         button.Height = 124;
@@ -398,29 +565,44 @@ internal sealed class BattleInventoryPicker : Window
         string full=string.IsNullOrWhiteSpace(choice.Original)?choice.Info:choice.Original;
         button.ToolTip = choice.Label + "　#" + choice.Id + (string.IsNullOrEmpty(full) ? "" : "\n"+full);
         var stack = new StackPanel();
-        var icon = new BattleIcon(art,kind,60);
+        var icon = new BattleIcon(art,kind,skin.Hud?50:60);
         icon.SetItem(choice.ArtId!=0?choice.ArtId:choice.Id);
-        stack.Children.Add(icon);
-        var name = BattleUI.Text(choice.Label,12,BattleUI.Ink);
+        stack.Children.Add(skin.Hud?(UIElement)BattleSetupLayout.Socket("item",64,icon):icon);
+        var name = skin.Text(choice.Label,12,skin.Ink);
         name.TextAlignment = TextAlignment.Center;
         name.MaxHeight = 34;
         name.TextTrimming = TextTrimming.CharacterEllipsis;
         stack.Children.Add(name);
-        var state = BattleUI.Text("",10,BattleUI.Accent);
+        var state = skin.Text("",10,skin.Accent);
         state.TextAlignment=TextAlignment.Center;
         stack.Children.Add(state);
         button.Content = stack;
         Action update = () => {
             bool active = candidate == choice;
-            button.Background = active ? BattleUI.Selected : Brushes.White;
-            button.BorderBrush = active ? BattleUI.Accent : BattleUI.Line;
-            button.BorderThickness = new Thickness(active ? 2 : 1);
-            state.Text = choice.Id == equipped ? "已装备" : active ? "已选中" : "";
+            button.Background=active?skin.Selected:skin.Hud?Brushes.Transparent:skin.Surface;
+            button.BorderBrush=active?skin.Accent:skin.Line;
+            button.BorderThickness=skin.Hud?new Thickness(0,0,0,active?2:0):new Thickness(active?2:1);
+            state.Text=staged?(active?(choice.Id==equipped?"✓ 已装备":"✓ 试装中"):choice.Id==equipped?"已装备":""):
+                choice.Id==equipped?"已装备":active?"已选中":"";
+            if(staged)AutomationProperties.SetItemStatus(button,state.Text);
         };
         update();
         button.Loaded += (s,e) => { SelectionUpdated+=update; update(); };
         button.Unloaded += (s,e) => { SelectionUpdated-=update; };
-        button.MouseDoubleClick += (s,e) => { candidate=choice; Confirm(); e.Handled=true; };
+        button.MouseDoubleClick += (s,e) => { TryChoice(choice);Confirm();e.Handled=true; };
+        button.PreviewKeyDown+=(s,e)=>{
+            if(Keyboard.Modifiers!=ModifierKeys.None)return;
+            int offset;
+            switch(e.Key) {
+                case Key.Left:offset=-1;break;
+                case Key.Right:offset=1;break;
+                case Key.Up:offset=-Columns;break;
+                case Key.Down:offset=Columns;break;
+                case Key.Enter:TryChoice(choice);Confirm();e.Handled=true;return;
+                default:return;
+            }
+            FocusChoice(matches.IndexOf(choice)+offset);e.Handled=true;
+        };
         return button;
     }
 }

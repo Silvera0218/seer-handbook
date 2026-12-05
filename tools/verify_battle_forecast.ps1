@@ -16,15 +16,49 @@ function Pump([int]$milliseconds){
     [Windows.Threading.Dispatcher]::PushFrame($frame)
 }
 function Click($button){$button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))}
+function Action-Button($node,$label){
+    if($node -is [Windows.Controls.Button] -and $node.Content -eq $label){return $node}
+    for($i=0;$i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($node);$i++){
+        $match=Action-Button ([Windows.Media.VisualTreeHelper]::GetChild($node,$i)) $label
+        if($match){return $match}
+    }
+}
+function Edit-Conditions($window,$hp,$boost,[string]$percent,[int]$step,[bool]$accept){
+    $state=@{Done=$false;Error=$null}
+    $timer=[Windows.Threading.DispatcherTimer]::new()
+    $timer.Interval=[TimeSpan]::FromMilliseconds(120)
+    $timer.add_Tick({
+        $timer.Stop()
+        $sheet=$window.OwnedWindows | Where-Object IsVisible | Select-Object -First 1
+        try{
+            if(-not $sheet -or $sheet.Title -ne '试算条件'){throw '条件入口未打开实际弹层'}
+            $hp.Text='0'
+            if((Action-Button $sheet '完成').IsEnabled){throw '体力为0仍能提交'}
+            $hp.Text=$percent;$boost.SelectedIndex=$step
+            $action=Action-Button $sheet $(if($accept){'完成'}else{'取消'})
+            if(-not $action -or -not $action.IsEnabled){throw '不能提交或取消有效草稿'}
+            Click $action;$state.Done=$true
+        }catch{$state.Error=$_;if($sheet -and $sheet.IsVisible){$sheet.Close()}}
+    }.GetNewClosure())
+    $timer.Start()
+    try{Click (Field $window 'conditionButton')}finally{$timer.Stop()}
+    if($state.Error){throw $state.Error}
+    if(-not $state.Done){throw '条件弹层未完成操作'}
+}
 function Labels($view){
     if($view -is [Windows.Controls.TextBlock]){$view.Text}
     for($i=0;$i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($view);$i++){
         Labels ([Windows.Media.VisualTreeHelper]::GetChild($view,$i))
     }
 }
+function Damage-Range($pane){return [Windows.LogicalTreeHelper]::FindLogicalNode($pane,'DamageRange').Text}
 function Metric($pane,[string]$name){
-    foreach($row in $pane.Children){
-        if($row -is [Windows.Controls.Grid] -and $row.Children[0].Text -eq $name){return $row.Children[1].Text}
+    $pane=if([object]::ReferenceEquals($pane,$lPane)){$ld}else{$rd}
+    $groups=@($pane)+@($pane.Children | Where-Object {$_ -is [Windows.Controls.Expander]} | ForEach-Object {$_.Content})
+    foreach($group in $groups){
+        foreach($row in $group.Children){
+            if($row -is [Windows.Controls.Grid] -and $row.Children[0].Text -eq $name){return $row.Children[1].Text}
+        }
     }
     throw "试算结果缺少 $name"
 }
@@ -46,11 +80,12 @@ function Check-Red($pane,$source,$target,$move,[int]$attackBonus,[int]$usualRedu
     $hit=if($move.MustHit){1}else{$move.Hit/100}
     $crit=$move.Crit/16
     $mean=$hit*(($ordinary|Measure-Object -Average).Average*(1-$crit)+($critical|Measure-Object -Average).Average*$crit)
-    Check ($pane.Children[1].Text -eq $usualText -and (Metric $pane '致命红伤') -eq $critText -and
+    Check ((Damage-Range $pane) -eq $usualText -and (Metric $pane '致命红伤') -eq $critText -and
         [Math]::Abs([double](Metric $pane '平均红伤')-$mean) -le 0.051) "#$($source.PetId) 真实界面与独立 39 档例算一致，增伤 $attackBonus%，普通 / 致命减伤 $usualReduction / $critReduction%"
 }
 function Capture($window,[string]$fileName='battle-damage-modifiers.png'){
     if(-not $ScreenshotDirectory){return}
+    Pump 220
     $null=[IO.Directory]::CreateDirectory($ScreenshotDirectory)
     Save-WpfClientImage $window (Join-Path $ScreenshotDirectory $fileName)
 }
@@ -70,7 +105,7 @@ try{
     $leftForecast=Field $battle 'leftForecast';$rightForecast=Field $battle 'rightForecast'
     $la=Field $leftForecast 'boost';$ra=Field $rightForecast 'boost'
     $lh=Field $leftForecast 'vitality';$rh=Field $rightForecast 'vitality'
-    $lPane=Field $battle 'leftResult';$rPane=Field $battle 'rightResult'
+    $lPane=Field $battle 'leftResult';$rPane=Field $battle 'rightResult';$ld=Field $battle 'leftDetails';$rd=Field $battle 'rightDetails'
     $a=$db.Default(1);$b=$db.Default(7)
     $a.MoveIds=[int[]]@(10001,0,0,0,0);$b.MoveIds=[int[]]@(10006,0,0,0,0)
     $a.SuitId=$b.SuitId=462;$left.Apply($a);$right.Apply($b);$pages.SelectedIndex=1;Pump 75
@@ -86,25 +121,40 @@ try{
     Check-Red $lPane $a $b $aMove 80 0 0
     $run=$battle.GetType().GetMethod('Run',$instance)
     $la.SelectedIndex=$ra.SelectedIndex=0;$null=$run.Invoke($battle,@())
-    $baseline=((Field $battle 'log').Children|ForEach-Object {$_.Child.Text}) -join "`n"
+    $play=Field $battle 'play'
+    $baseline=($play.Session.History | ForEach-Object {$_.Log}) -join "`n"
     Check ($baseline -match '首回合存活，获得[1-9][0-9]*点护罩，本次在场攻击增伤(50|60|70|80)%') '回合回放中影翼裁决按实际首回合损血生成护罩并提高后续增伤'
     $pages.SelectedIndex=1;$la.SelectedIndex=5;$ra.SelectedIndex=4;$lh.Text='25';$rh.Text='35'
     $null=$run.Invoke($battle,@())
-    $trial=((Field $battle 'log').Children|ForEach-Object {$_.Child.Text}) -join "`n"
+    $trial=($play.Session.History | ForEach-Object {$_.Log}) -join "`n"
     Check ($baseline.Length -gt 0 -and $baseline -eq $trial) '相同种子的完整对局始终按开局满体力和实际护罩结算，手动试算档位不会写入对局'
     $pages.SelectedIndex=1;$lh.Text=$rh.Text='100'
     $b.SuitId=447;$right.Apply($b);$rh.Text='35';$battle.UpdateLayout()
     Check-Red $lPane $a $b $aMove 80 20 20
     Check-Red $rPane $b $a $bMove 10 0 0
-    Check (((Labels $lPane) -join ' ').Contains('晨曦之星战甲　减伤 20%') -and
-        ((Labels $lPane) -join ' ').Contains('影翼裁决　增伤 80%')) '攻击方增伤与防守方减伤分别显示当前套装和实际百分比'
+    Check (((Labels $ld) -join ' ')-match '晨曦之星战甲\s+减伤 20%' -and
+        ((Labels $ld) -join ' ')-match '影翼裁决\s+增伤 80%') '攻击方增伤与防守方减伤分别显示当前套装和实际百分比'
     Capture $battle
-    $wide=$battle.Width;$battle.Width=390;Pump 80
-    $columns=$pages.Items[1].Content.Content
-    Check ([Windows.Controls.Grid]::GetRow($columns.Children[1]) -eq 1 -and $la.ActualWidth -ge 95 -and $lh.ActualWidth -ge 70 -and
-        $la.SelectedItem -eq '80%') '390 宽度下双方纵向排列，体力和增伤档位可继续操作'
+    $wide=$battle.Width;$height=$battle.Height;$battle.Width=390;$battle.Height=700;Pump 150
+    $value=[Windows.LogicalTreeHelper]::FindLogicalNode($lPane,'DamageRange')
+    $head=$value.TranslatePoint([Windows.Point]::new(0,0),$battle.Content).Y
+    Check ($lPane.Visibility -eq 'Visible' -and $rPane.Visibility -eq 'Collapsed' -and $head -lt 225 -and
+        (Field $battle 'conditionSummary').Text.Contains('80%')) '390×700 首屏上部直接出现红伤大数；条件入口显示当前80%档'
+    $sideButtons=Field $battle 'attackSides';Click $sideButtons[1];Pump 50
+    Check ($rPane.Visibility -eq 'Visible' -and $lPane.Visibility -eq 'Collapsed' -and $rh.Text -eq '35') '点对方头像反转出招，保留该侧独立体力与伤害结果'
+    Click $sideButtons[0];Pump 50
+    $more=$ld.Children | Where-Object {$_ -is [Windows.Controls.Expander]}
+    Check ((-not $more.IsExpanded) -and (((Labels $lPane) -join ' ') -match '19\s*[–−-]\s*32')) '优先显示目标从101体力承受69至82点普通伤害后的剩余范围'
+    $more.IsExpanded=$true;$la.SelectedIndex=4;$la.SelectedIndex=5;Pump 60
+    Check (($ld.Children | Where-Object {$_ -is [Windows.Controls.Expander]}).IsExpanded -and (Metric $lPane '平均红伤')) '展开伤害明细后更换档位仍显示当前均值'
+    ($ld.Children | Where-Object {$_ -is [Windows.Controls.Expander]}).IsExpanded=$false
+    Edit-Conditions $battle $lh $la '80' 4 $false
+    Check ($lh.Text -eq '100' -and $la.SelectedIndex -eq 5) '竖屏条件弹层拒绝无效体力，取消后原体力和套装档位完整恢复'
+    Edit-Conditions $battle $lh $la '80' 4 $true
+    Check ($lh.Text -eq '80' -and (Field $battle 'conditionSummary').Text.Contains('70%')) '确认试算条件更新首页摘要'
+    Edit-Conditions $battle $lh $la '100' 5 $true
     Capture $battle 'battle-damage-390.png'
-    $battle.Width=$wide;Pump 60
+    $battle.Width=$wide;$battle.Height=$height;Pump 60
     $rh.Text='100';Check-Red $lPane $a $b $aMove 80 10 10;Check-Red $rPane $b $a $bMove 20 0 0
     $b.SuitId=474;$right.Apply($b);Check-Red $lPane $a $b $aMove 80 10 20
     $b.SuitId=0;$right.Apply($b);$a.SuitId=365;$left.Apply($a)
@@ -118,7 +168,7 @@ try{
     $attacker=$db.Default(149);$defender=$db.Default(3)
     $attacker.Effort[0]=252;$defender.Effort[1]=96;$attacker.MoveIds=[int[]]@(10464,0,0,0,0)
     $left.Apply($attacker);$right.Apply($defender)
-    Check ($db.Stats($attacker)[0] -eq 325 -and $db.Stats($defender)[1] -eq 270 -and $lPane.Children[1].Text -eq '78 – 92') '攻击 325 的贝特卡恩用撕裂打防御 270 的布布花，普通红伤 78 至 92'
+    Check ($db.Stats($attacker)[0] -eq 325 -and $db.Stats($defender)[1] -eq 270 -and (Damage-Range $lPane) -eq '78 – 92') '攻击 325 的贝特卡恩用撕裂打防御 270 的布布花，普通红伤 78 至 92'
     Check-Red $lPane $attacker $defender $db.Moves[10464] 0 0 0
     $suitSteps=@{382=@(0,10,20,30);400=@(0,15,30);402=@(15,20,25,30);404=@(0,30);
         429=@(0,40);435=@(0,4,8,12,16,20,24,28,32,36,40);462=@(40,50,60,70,80)}
@@ -127,7 +177,7 @@ try{
         $expected=@('按实际状态')+@($suitSteps[$id]|ForEach-Object {"$_%"})
         if(($la.Items -join ',') -ne ($expected -join ',')){throw "套装 #$id 的试算档位与游戏规则不符"}
         $la.SelectedIndex=$la.Items.Count-1;$battle.UpdateLayout()
-        if(-not ((Labels $lPane) -join ' ').Contains('增伤 '+$expected[-1])) {throw "套装 #$id 未使用选中的增伤档位"}
+        if(-not ((Labels $ld) -join ' ').Contains('增伤 '+$expected[-1])) {throw "套装 #$id 未使用选中的增伤档位"}
     }
     Check $true '七种可选套装均显示各自的合法档位，包含毒液战甲的 0% 和 30%'
 }finally{

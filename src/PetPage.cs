@@ -108,22 +108,26 @@ public sealed partial class Handbook {
         ShowOriginalPortrait(selectedArtKind,selectedArt,portrait,heroRequest.Token);
     }
     async void ShowOriginalPortrait(string kind,int id,Image image,CancellationToken token) {
-        var status=Find<TextBlock>("ArtStatus");
-        image.Source=null;status.Text="正在读取原图…";status.Visibility=Visibility.Visible;
-        if(kind==null){status.Text="暂无立绘或卡面";return;}
+        var notice=Find<StackPanel>("ArtNotice");var status=Find<TextBlock>("ArtStatus");var fallback=Find<Image>("ArtFallback");
+        image.Source=null;notice.Visibility=Visibility.Visible;fallback.Source=BundledAvatar(id);
+        fallback.Visibility=fallback.Source!=null?Visibility.Visible:Visibility.Collapsed;
+        status.Text=fallback.Source==null?"正在读取原图…":"头像预览 · 正在读取原图";
+        if(kind==null){status.Text=fallback.Source==null?"暂无立绘或卡面":"仅收录头像";return;}
         try {
             var item=await originals.LoadAsync(kind,id,token);
             token.ThrowIfCancellationRequested();
-            selectedOriginal=item;image.Source=item.Bitmap;status.Visibility=Visibility.Collapsed;
+            selectedOriginal=item;image.Source=item.Bitmap;notice.Visibility=Visibility.Collapsed;
         } catch(OperationCanceledException) {}
-        catch(Exception) {if(!token.IsCancellationRequested) status.Text="原图暂时无法读取";}
+        catch(Exception) {if(!token.IsCancellationRequested) status.Text=fallback.Source==null?"原图暂时无法读取":"头像预览 · 原图暂未载入";}
+    }
+    System.Windows.Media.Imaging.BitmapSource BundledAvatar(int id) {
+        string path=skinByArt.ContainsKey(id)?"skin-icon/"+id:"pet-icon/"+originals.AvatarBlob(id);
+        var bytes=Embedded(path+".png");return bytes==null?null:ArtImages.Decode(bytes,0);
     }
     async void ShowAvatar(int id,Image image,CancellationToken token) {
-        image.Source=null;
+        if(token.IsCancellationRequested)return;
+        image.Source=BundledAvatar(id);if(image.Source!=null)return;
         bool skin=skinByArt.ContainsKey(id);
-        string path=skin?"skin-icon/"+id:"pet-icon/"+originals.AvatarBlob(id);
-        var icon=Embedded(path+".png");
-        if(icon!=null && !token.IsCancellationRequested) {image.Source=ArtImages.Decode(icon,0);return;}
         try {
             await Task.Delay(110,token);
             var item=await originals.LoadAsync(originals.AvatarKind(id,skin),id,token);
@@ -145,13 +149,14 @@ public sealed partial class Handbook {
     void ZoomArt() {
         if(Current==null)return;
         string kind=selectedArtKind??originals.Variants(selectedArt).FirstOrDefault();
-        if(kind!=null)new OriginalArtWindow(window,originals,selectedArt,selectedArtName,kind,selectedOriginal).ShowDialog();
+        if(kind==null)return;
+        var row=Current;var scroll=Find<ScrollViewer>("Scroll");double offset=scroll.VerticalOffset;
+        new OriginalArtWindow(window,originals,selectedArt,selectedArtName,kind,selectedOriginal).ShowDialog();
+        if(row==Current && scroll.IsVisible)scroll.ScrollToVerticalOffset(offset);
     }
     void ShowSkinDetails() {
         var s=selectedSkin;
-        Find<Border>("Feature").MinHeight=230;
-        Find<Image>("Portrait").Height=213;
-        Find<TextBlock>("TitleText").FontSize=32;
+        LayoutPetPage();
         body.Children.Add(Heading("皮肤资料"));
         var values=new WrapPanel();
         Fact(values,"所属精灵",s.ownerName);
@@ -193,20 +198,21 @@ public sealed partial class Handbook {
         RefreshPetOverview();
     }
     void ShowWardrobe() {
-        var box=new WrapPanel();
+        Panel box=PhoneLayout?(Panel)new StackPanel():new WrapPanel();
         body.Children.Add(box);
         var owner=Records(Pets).First(p=>p.Id==ownerId.ToString());
         var forms=new List<Appearance>{null};forms.AddRange(ownedSkins[ownerId]);
         foreach(var skin in forms) {
-            var content=new DockPanel{Width=172,MinHeight=51};
+            var content=new DockPanel{Width=PhoneLayout?double.NaN:172,MinHeight=51};
             var img=new Image{Width=43,Height=43,Margin=new Thickness(0,0,8,0)};
             DockPanel.SetDock(img,Dock.Left);content.Children.Add(img);
             var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
             labels.Children.Add(Label(skin==null?"本体":skin.name,13,true));
             var t=Label(skin==null?owner.Title:skin.rarity,11);t.Foreground=Muted;labels.Children.Add(t);content.Children.Add(labels);
-            var button=new Button{Content=content,Margin=new Thickness(0,0,8,8),Padding=new Thickness(8),
+            var button=new Button{Content=content,HorizontalContentAlignment=HorizontalAlignment.Stretch,Margin=new Thickness(0,0,PhoneLayout?0:8,8),Padding=new Thickness(8),
                 Background=skin==selectedSkin?BrushOf("#E8F2FF"):Brushes.White,BorderBrush=skin==selectedSkin?Accent:Divider};
             var form=skin;
+            System.Windows.Automation.AutomationProperties.SetName(button,skin==null?"本体":skin.name);
             button.Click+=(s,e)=>{SetAppearance(form);ShowPetTab();};
             box.Children.Add(button);
             ShowAvatar(skin==null?ownerId:skin.art,img,page.Token);
@@ -214,7 +220,8 @@ public sealed partial class Handbook {
     }
     void ShowDossier() {
         var p=activeProfile;
-        overview=new StackPanel();body.Children.Add(overview);
+        overview=new StackPanel();
+        if(!PhoneLayout)body.Children.Add(overview);
         if(!string.IsNullOrWhiteSpace(p.description)) {
             var bio=Label(p.description,15);bio.LineHeight=24;bio.Margin=new Thickness(0,1,0,10);body.Children.Add(bio);
         }
@@ -223,7 +230,7 @@ public sealed partial class Handbook {
             var total=Label("合计  "+p.stats.Sum(x=>x.GetValueOrDefault()),14,true);
             total.Foreground=Accent;total.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(total,Dock.Right);
             title.Children.Add(total);title.Children.Add(Heading("种族值"));body.Children.Add(title);
-            var grid=new System.Windows.Controls.Primitives.UniformGrid{Columns=3};
+            var grid=new System.Windows.Controls.Primitives.UniformGrid{Columns=PhoneLayout?2:3};
             for(int i=0;i<6;i++) {
                 var stack=new StackPanel{Margin=new Thickness(0,2,17,10)};
                 var line=new DockPanel();
@@ -242,6 +249,7 @@ public sealed partial class Handbook {
         if(!string.IsNullOrEmpty(p.weight) && p.weight!="0") Fact(facts,"体重",p.weight+" kg");
         if(p.gender>=0 && p.gender<=2) Fact(facts,"性别",new[]{"无性别","雄性","雌性"}[p.gender]);
         body.Children.Add(facts);
+        if(PhoneLayout)body.Children.Add(overview);
         if(p.advanced!=null && p.advanced.Any(v=>v>0)) {
             var info=string.Join("　　 ",StatNames.Select((n,i)=>n+"  "+p.advanced[i]));
             body.Children.Add(Fold("特训种族值",info));
@@ -378,7 +386,7 @@ public sealed partial class Handbook {
                 build=editor==null?(StoredBuild(id)??battles.Default(id)):editor.Export();
                 SaveEditor();
             }
-            BattleWindow.Open(window,battles,build,art,StoredBuild);
+            BattleWindow.Open(window,battles,build,art,StoredBuild,originals);
         } catch(FormatException err){MessageBox.Show(window,err.Message,"检查精灵配置");}
         finally { openingBattle=false; if(!fromPetButton || !token.IsCancellationRequested) button.Content=label; }
     }

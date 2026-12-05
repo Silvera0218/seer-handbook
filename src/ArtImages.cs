@@ -111,6 +111,13 @@ public sealed class ArtImages {
         }
     }
 
+    internal BitmapSource PetPortrait(OriginalArtStore originals,int id) {
+        string blob=originals==null ? null : originals.AvatarBlob(id);
+        byte[] data=blob==null ? null : embedded("pet-icon/"+blob+".png");
+        if(data==null) data=embedded("preview/head/"+id.ToString(CultureInfo.InvariantCulture)+".png");
+        return data==null ? null : Decode(data,80);
+    }
+
     static IEnumerable<string> Sources(string kind, int id, string stored) {
         foreach (var url in Mirrors(stored)) yield return url;
         switch (kind) {

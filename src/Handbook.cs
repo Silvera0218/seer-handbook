@@ -62,6 +62,8 @@ public sealed partial class Handbook {
         if (!(SynchronizationContext.Current is DispatcherSynchronizationContext))
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         using (var stream=typeof(Handbook).Assembly.GetManifestResourceStream("Main.xaml")) window=(Window)XamlReader.Load(stream);
+        window.Width=Math.Min(window.Width,SystemParameters.WorkArea.Width);
+        window.Height=Math.Min(window.Height,SystemParameters.WorkArea.Height);
         HandbookTheme.Apply(window);
         results=Find<ListBox>("Results"); navigation=Find<ListBox>("Navigation"); tabs=Find<ListBox>("PageTabs");
         search=Find<TextBox>("Search"); filter=Find<ComboBox>("FilterChoice"); body=Find<StackPanel>("Body");
@@ -77,7 +79,7 @@ public sealed partial class Handbook {
         results.Resources.Add("ThumbnailStyle",ThumbnailStyle());
         navigation.ItemsSource=pageNames;
         navigation.SelectionChanged+=(s,e)=>{if(!configuring) OpenDirectory(navigation.SelectedIndex,null,null);};
-        results.SelectionChanged+=(s,e)=>{if(!configuring) ShowEntry();};
+        results.SelectionChanged+=(s,e)=>{if(!configuring && (!PhoneLayout || phoneDetail)) ShowEntry();};
         tabs.SelectionChanged+=(s,e)=>{if(!configuring && section==Pets && Current!=null) ShowPetTab();};
         filter.SelectionChanged+=(s,e)=>{if(!configuring) ChangeFilter();};
         search.TextChanged+=(s,e)=>{
@@ -105,12 +107,7 @@ public sealed partial class Handbook {
         Find<Button>("PrimaryAction").Click+=(s,e)=>PrimaryAction();
         Find<Button>("Battle").Click+=(s,e)=>OpenBattle(false);
         Find<Button>("Zoom").Click+=(s,e)=>ZoomArt();
-        window.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control) {search.Focus();search.SelectAll();e.Handled=true;}};
-        window.SizeChanged+=(s,e)=>{
-            Find<ColumnDefinition>("ListWidth").Width=new GridLength(window.ActualWidth<1000?212:268);
-            Find<StackPanel>("Detail").Margin=new Thickness(window.ActualWidth<1000?15:26,20,window.ActualWidth<1000?15:26,20);
-            LayoutPetPage();
-        };
+        InitializeDirectoryNavigation();
         window.Closing+=(s,e)=>{SaveEditor();page.Cancel();};
         navigation.SelectedIndex=0;
     }
@@ -163,6 +160,8 @@ public sealed partial class Handbook {
         searchTimer.Stop();
         try {
             navigation.SelectedIndex=index;
+            Find<ListBox>("PhoneSections").SelectedIndex=index;
+            phoneDetail=wantedId!=null;directoryOffset=null;
             section=target??(index<primary.Length?primary[index]:"moves");
             SetRosterLayout(section==Pets);
             records=prefetched??Records(section);
@@ -249,7 +248,9 @@ public sealed partial class Handbook {
             }
             Find<TextBlock>("Count").Text=matches.Count.ToString("N0")+(section==Pets?" 只精灵":section==Skins?" 款皮肤":section==Marks?" 枚刻印":" 条");
         } finally {configuring=false;}
-        ShowEntry();
+        UpdateDirectoryShell();
+        if(PhoneLayout && !phoneDetail) ReleaseHiddenEntry();
+        else ShowEntry();
     }
     void Go(string table,int id) {
         var entries=section==table?records:Records(table);
@@ -271,6 +272,7 @@ public sealed partial class Handbook {
     }
     void ShowEntry() {
         ResetPage();
+        detailRendered=true;
         var item=Current;
         bool feature=item!=null && (section==Pets||section==Skins);
         LayoutPetPage();

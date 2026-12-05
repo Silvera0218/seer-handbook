@@ -1,0 +1,139 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+
+internal static class BattleSetupLayout
+{
+    internal static Grid PickerActions(Button remove,Button cancel,Button accept,BattleSetupSkin skin)
+    {
+        var row=BattleUI.Columns(0,-1,0,0);
+        foreach(var action in new[]{remove,cancel,accept})action.MinHeight=44;
+        foreach(var secondary in new[]{remove,cancel}) {
+            secondary.Background=Brushes.Transparent;secondary.BorderBrush=Brushes.Transparent;
+            secondary.Foreground=skin.Muted;secondary.MinWidth=52;
+        }
+        cancel.IsCancel=true;cancel.Margin=new Thickness(2,0,8,0);
+        accept.MinWidth=110;
+        BattleUI.Place(row,remove,0);BattleUI.Place(row,cancel,2);BattleUI.Place(row,accept,3);
+        row.SizeChanged+=(s,e)=>{
+            if(!e.WidthChanged)return;
+            bool compact=e.NewSize.Width<520;
+            row.ColumnDefinitions[1].Width=compact?new GridLength(5):new GridLength(1,GridUnitType.Star);
+            row.ColumnDefinitions[3].Width=compact?new GridLength(1,GridUnitType.Star):GridLength.Auto;
+        };
+        return row;
+    }
+
+    internal static Grid Socket(string kind,double size,UIElement content)
+    {
+        var frame=new Grid {Width=size,Height=size,HorizontalAlignment=HorizontalAlignment.Center};
+        frame.Children.Add(new Border {Margin=new Thickness(1),Background=BattleHud.Canvas,
+            BorderBrush=BattleHud.Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(kind=="mark"?size/2:6)});
+        frame.Children.Add(content);
+        return frame;
+    }
+
+    internal static void PetCandidates(ListBox list)
+    {
+        list.ItemsPanel=new ItemsPanelTemplate(new FrameworkElementFactory(typeof(PetRosterPanel)));
+        ScrollViewer.SetCanContentScroll(list,true);
+        ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
+        var tile=new FrameworkElementFactory(typeof(DockPanel));
+        tile.SetValue(FrameworkElement.MarginProperty,new Thickness(3));
+        tile.SetBinding(FrameworkElement.ToolTipProperty,new Binding("Display"));
+        var name=new FrameworkElementFactory(typeof(TextBlock));
+        name.SetBinding(TextBlock.TextProperty,new Binding("Label"));
+        name.SetValue(TextBlock.TextAlignmentProperty,TextAlignment.Center);
+        name.SetValue(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis);
+        name.SetValue(DockPanel.DockProperty,Dock.Bottom);tile.AppendChild(name);
+        var art=new FrameworkElementFactory(typeof(Grid));
+        var portrait=new FrameworkElementFactory(typeof(Image));
+        portrait.SetValue(FrameworkElement.HeightProperty,38.0);
+        portrait.SetValue(RenderOptions.BitmapScalingModeProperty,BitmapScalingMode.HighQuality);
+        portrait.SetBinding(Image.SourceProperty,new Binding("PetIcon"));art.AppendChild(portrait);
+        var type=new FrameworkElementFactory(typeof(Image));
+        type.SetValue(FrameworkElement.WidthProperty,18.0);type.SetValue(FrameworkElement.HeightProperty,18.0);
+        type.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Left);
+        type.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Top);
+        type.SetBinding(Image.SourceProperty,new Binding("ElementIcon"));
+        type.SetBinding(FrameworkElement.ToolTipProperty,new Binding("ElementName"));art.AppendChild(type);
+        tile.AppendChild(art);list.ItemTemplate=new DataTemplate {VisualTree=tile};
+        list.PreviewKeyDown+=(s,e)=>{
+            var item=list.ItemContainerGenerator.ContainerFromIndex(list.SelectedIndex) as ListBoxItem;
+            var panel=item==null?null:VisualTreeHelper.GetParent(item) as PetRosterPanel;
+            if(panel==null || Keyboard.Modifiers!=ModifierKeys.None)return;
+            int step;
+            switch(e.Key) {
+                case Key.Left:step=-1;break;
+                case Key.Right:step=1;break;
+                case Key.Up:step=-panel.Columns;break;
+                case Key.Down:step=panel.Columns;break;
+                default:return;
+            }
+            e.Handled=true;
+            int next=Math.Max(0,Math.Min(list.Items.Count-1,list.SelectedIndex+step));
+            list.SelectedIndex=next;list.ScrollIntoView(list.SelectedItem);
+            list.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(()=>{
+                var chosen=list.ItemContainerGenerator.ContainerFromIndex(next) as ListBoxItem;
+                if(chosen!=null && list.IsKeyboardFocusWithin && list.SelectedIndex==next)chosen.Focus();
+            }));
+        };
+    }
+
+    internal static Grid Loadout(StackPanel basics,TabControl tabs,TextBlock[] values)
+    {
+        var form=new StackPanel();
+        form.Children.Add(basics);
+        var stats=new StackPanel {Margin=new Thickness(0,18,0,0)};
+        var title=BattleHud.Text("当前能力",14,BattleHud.Ink);
+        title.FontWeight=FontWeights.SemiBold;stats.Children.Add(title);
+        var six=new UniformGrid {Columns=2,Margin=new Thickness(0,4,0,0)};
+        for(int i=0;i<values.Length;i++) {
+            var row=new DockPanel {Margin=new Thickness(0,0,12,0)};
+            var number=BattleHud.Text("",17,BattleHud.Ink);
+            number.FontWeight=FontWeights.SemiBold;number.HorizontalAlignment=HorizontalAlignment.Right;
+            number.SetBinding(TextBlock.TextProperty,new Binding("Text"){Source=values[i]});
+            DockPanel.SetDock(number,Dock.Right);row.Children.Add(number);
+            row.Children.Add(BattleHud.Text(BattleCatalog.Names[i],11,BattleHud.Muted));
+            var line=new Border {Child=row,Margin=new Thickness(0,0,8,0),Padding=new Thickness(0,4,0,4)};
+            six.Children.Add(line);
+        }
+        stats.Children.Add(six);form.Children.Add(stats);
+        var aside=new Border {Child=form,BorderBrush=BattleHud.Line,VerticalAlignment=VerticalAlignment.Top};
+        tabs.VerticalAlignment=VerticalAlignment.Top;
+        var grid=BattleUI.Columns(-1,0,235);
+        grid.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
+        grid.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
+        BattleUI.Place(grid,tabs,0);BattleUI.Place(grid,aside,2);
+        Action<bool> arrange=wide=>{
+            grid.ColumnDefinitions[1].Width=new GridLength(wide?24:0);
+            grid.ColumnDefinitions[2].Width=new GridLength(wide?235:0);
+            Grid.SetColumn(aside,wide?2:0);Grid.SetRow(aside,wide?0:1);
+            stats.Visibility=wide?Visibility.Visible:Visibility.Collapsed;
+            aside.BorderThickness=wide?new Thickness(1,0,0,0):new Thickness(0,1,0,0);
+            aside.Padding=wide?new Thickness(15,0,0,0):new Thickness(0,5,0,0);
+            aside.Margin=new Thickness(0,wide?0:8,0,0);
+        };
+        arrange(false);
+        grid.SizeChanged+=(s,e)=>{if(e.WidthChanged)arrange(e.NewSize.Width>=715);};
+        return grid;
+    }
+
+    // The fifth move has a distinct full-width slot, including on a phone.
+    internal static Grid Skills(Button[] slots)
+    {
+        var layout=BattleUI.Columns(-1,-1);
+        for(int row=0;row<3;row++)layout.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
+        for(int i=0;i<4;i++) {
+            slots[i].MinHeight=61;
+            Grid.SetRow(slots[i],i/2);BattleUI.Place(layout,slots[i],i%2);
+        }
+        Grid.SetColumnSpan(slots[4],2);Grid.SetRow(slots[4],2);slots[4].MinHeight=55;
+        BattleUI.Place(layout,slots[4],0);
+        return layout;
+    }
+}

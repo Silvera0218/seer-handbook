@@ -1,0 +1,158 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <SolidColorBrush x:Key="HudCanvas" Color="#FCFCFD"/>
+ <SolidColorBrush x:Key="HudPanel" Color="#F6F7F9"/>
+ <SolidColorBrush x:Key="HudSurface" Color="#F0F1F4"/>
+ <SolidColorBrush x:Key="HudLine" Color="#D9DCE2"/>
+ <SolidColorBrush x:Key="HudInk" Color="#17191E"/>
+ <SolidColorBrush x:Key="HudMuted" Color="#5B606A"/>
+ <SolidColorBrush x:Key="HudAccent" Color="#125EB5"/>
+ <SolidColorBrush x:Key="HudWarm" Color="#91441A"/>
+ <SolidColorBrush x:Key="HudSelected" Color="#E0ECFC"/>
+ <Style x:Key="HudButton" TargetType="Button">
+  <Setter Property="Background" Value="{StaticResource HudSurface}"/><Setter Property="Foreground" Value="{StaticResource HudInk}"/>
+  <Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/>
+  <Setter Property="Padding" Value="12,5"/><Setter Property="MinHeight" Value="32"/><Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+   <Border Name="Frame" CornerRadius="7" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+     BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+   </Border><ControlTemplate.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource HudAccent}"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource HudAccent}"/></Trigger>
+    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Frame" Property="Opacity" Value=".72"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value=".48"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style x:Key="HudPrimary" TargetType="Button" BasedOn="{StaticResource HudButton}">
+  <Setter Property="Background" Value="{StaticResource HudAccent}"/><Setter Property="Foreground" Value="#FFFFFF"/>
+  <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="BorderBrush" Value="{StaticResource HudAccent}"/>
+ </Style>
+ <Style TargetType="Button" BasedOn="{StaticResource HudButton}"/>
+ <Style TargetType="TextBox">
+  <Setter Property="Foreground" Value="{StaticResource HudInk}"/><Setter Property="CaretBrush" Value="{StaticResource HudAccent}"/>
+  <Setter Property="Background" Value="{StaticResource HudSurface}"/><Setter Property="BorderBrush" Value="{StaticResource HudLine}"/>
+  <Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="8,4"/><Setter Property="MinHeight" Value="30"/>
+  <Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="SelectionBrush" Value="#BEDBF8"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+   <Border Name="Frame" CornerRadius="2" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Background="{TemplateBinding Background}">
+    <ScrollViewer Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+   </Border><ControlTemplate.Triggers>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource HudAccent}"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".5"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style TargetType="ComboBoxItem">
+  <Setter Property="Foreground" Value="{StaticResource HudInk}"/><Setter Property="Padding" Value="9,7"/>
+  <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+   <Border Name="Frame" Padding="{TemplateBinding Padding}" Background="Transparent"><ContentPresenter/></Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Frame" Property="Background" Value="{StaticResource HudSelected}"/></Trigger>
+    <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{StaticResource HudAccent}"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style TargetType="ComboBox">
+  <Setter Property="Foreground" Value="{StaticResource HudInk}"/><Setter Property="Background" Value="{StaticResource HudSurface}"/>
+  <Setter Property="BorderBrush" Value="{StaticResource HudLine}"/><Setter Property="BorderThickness" Value="1"/>
+  <Setter Property="Padding" Value="8,4,22,4"/><Setter Property="MinHeight" Value="30"/><Setter Property="MaxDropDownHeight" Value="300"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+   <Grid>
+    <Border Name="Frame" CornerRadius="2" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"/>
+    <ContentPresenter IsHitTestVisible="False" Margin="9,4,22,4" VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
+    <Path Data="M 0,0 L 4,4 L 8,0" Stroke="{StaticResource HudMuted}" StrokeThickness="1.5" IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0"/>
+    <ToggleButton Focusable="False" ClickMode="Press" Cursor="Hand" IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
+     <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate></ToggleButton.Template>
+    </ToggleButton>
+    <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" Placement="Bottom">
+     <Border Background="{StaticResource HudPanel}" BorderBrush="{StaticResource HudLine}" BorderThickness="1" Padding="2"
+       MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+      <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+     </Border>
+    </Popup>
+   </Grid><ControlTemplate.Triggers>
+    <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource HudAccent}"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".5"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style TargetType="ScrollBar">
+  <Setter Property="Width" Value="10"/><Setter Property="Background" Value="Transparent"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+   <Grid Background="Transparent"><Track Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}">
+    <Track.DecreaseRepeatButton><RepeatButton Name="Decrease" Command="{x:Static ScrollBar.PageUpCommand}" Focusable="False" Opacity="0"/></Track.DecreaseRepeatButton>
+    <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+     <Border Background="{StaticResource HudLine}" CornerRadius="2.5" Margin="3"/>
+    </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+    <Track.IncreaseRepeatButton><RepeatButton Name="Increase" Command="{x:Static ScrollBar.PageDownCommand}" Focusable="False" Opacity="0"/></Track.IncreaseRepeatButton>
+   </Track></Grid>
+   <ControlTemplate.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+    <Setter TargetName="Decrease" Property="Command" Value="{x:Static ScrollBar.PageLeftCommand}"/><Setter TargetName="Increase" Property="Command" Value="{x:Static ScrollBar.PageRightCommand}"/>
+   </Trigger></ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+  <Style.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="12"/></Trigger></Style.Triggers>
+ </Style>
+ <Style TargetType="CheckBox"><Setter Property="Foreground" Value="{StaticResource HudInk}"/></Style>
+ <Style TargetType="ListBox">
+  <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{StaticResource HudInk}"/>
+  <Setter Property="BorderThickness" Value="0"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+ </Style>
+ <Style TargetType="ListBoxItem">
+  <Setter Property="Foreground" Value="{StaticResource HudInk}"/><Setter Property="Background" Value="Transparent"/>
+  <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="6,5"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+   <Border Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{StaticResource HudLine}" BorderThickness="0,0,0,1" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="{StaticResource HudSurface}"/></Trigger>
+    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="Background" Value="{StaticResource HudSelected}"/><Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource HudAccent}"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource HudAccent}"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".5"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style TargetType="Expander">
+  <Setter Property="Foreground" Value="{StaticResource HudMuted}"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander">
+   <StackPanel>
+    <ToggleButton Name="HeaderSite" Cursor="Hand" HorizontalContentAlignment="Left" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
+      IsChecked="{Binding IsExpanded,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
+     <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+      <Border Name="Frame" Background="Transparent" BorderBrush="{StaticResource HudLine}" BorderThickness="0,1,0,0" Padding="0,6">
+       <DockPanel><Path Name="Chevron" Data="M 0,0 L 4,4 L 0,8" Stroke="{StaticResource HudAccent}" StrokeThickness="1.4" Margin="3,0,9,0" VerticalAlignment="Center" RenderTransformOrigin=".5,.5"/>
+        <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="{StaticResource HudMuted}"/></DockPanel>
+      </Border><ControlTemplate.Triggers>
+       <Trigger Property="IsChecked" Value="True"><Setter TargetName="Chevron" Property="RenderTransform"><Setter.Value><RotateTransform Angle="90"/></Setter.Value></Setter></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource HudAccent}"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate></ToggleButton.Template>
+    </ToggleButton>
+    <ContentPresenter Name="Body" Visibility="Collapsed" Margin="0,3,0,6"/>
+   </StackPanel><ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="True"><Setter TargetName="Body" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <ControlTemplate x:Key="HudPageContent" TargetType="TabControl"><ContentPresenter Name="PART_SelectedContentHost" ContentSource="SelectedContent"/></ControlTemplate>
+ <Style TargetType="ToolTip"><Setter Property="Background" Value="{StaticResource HudSurface}"/><Setter Property="BorderBrush" Value="{StaticResource HudLine}"/><Setter Property="Foreground" Value="{StaticResource HudInk}"/><Setter Property="Padding" Value="9,6"/></Style>
+ <ControlTemplate x:Key="HudTabs" TargetType="TabControl">
+  <DockPanel LastChildFill="True">
+   <Border DockPanel.Dock="Top" BorderBrush="{StaticResource HudLine}" BorderThickness="0,0,0,1" Background="{StaticResource HudPanel}">
+    <UniformGrid Rows="1" IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+   </Border><ContentPresenter Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+  </DockPanel>
+ </ControlTemplate>
+ <Style x:Key="HudTabItem" TargetType="TabItem">
+  <Setter Property="Foreground" Value="{StaticResource HudMuted}"/><Setter Property="Padding" Value="8,8"/>
+  <Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
+   <Border Name="Rail" Background="Transparent" BorderThickness="0,0,0,2" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
+    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" ContentSource="Header" RecognizesAccessKey="True"/>
+   </Border><ControlTemplate.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Rail" Property="Background" Value="{StaticResource HudSurface}"/></Trigger>
+    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Rail" Property="BorderBrush" Value="{StaticResource HudAccent}"/><Setter Property="Foreground" Value="{StaticResource HudInk}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Rail" Property="Background" Value="{StaticResource HudSelected}"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+</ResourceDictionary>

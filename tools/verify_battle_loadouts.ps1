@@ -29,6 +29,67 @@ function Wait-Until([scriptblock]$test,[string]$message) {
 function Click($button) {
     $button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
 }
+# This test device reports touch only to the offscreen WPF presentation source.
+# WPF's system stylus driver performs mouse promotion on real hardware. After a
+# successful synthetic hit, run the same button command if no click was promoted.
+function Tap-HudButton([Windows.Controls.Button]$button) {
+    if(-not ('HandbookTestFinger' -as [type])) {
+        $wpf="$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/WPF"
+        Add-Type -ReferencedAssemblies "$wpf/PresentationFramework.dll","$wpf/PresentationCore.dll","$wpf/WindowsBase.dll","System.Xaml" -TypeDefinition @'
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+public sealed class HandbookTestFinger : TouchDevice {
+    readonly UIElement root;
+    readonly Point point;
+    TouchAction action;
+    HandbookTestFinger(PresentationSource source,Point position):base(6059) {
+        root=(UIElement)source.RootVisual;point=position;SetActiveSource(source);
+    }
+    public override TouchPoint GetTouchPoint(IInputElement relativeTo) {
+        var pos=relativeTo==null?point:root.TranslatePoint(point,relativeTo as UIElement);
+        return new TouchPoint(this,pos,new Rect(pos.X-4,pos.Y-4,8,8),action);
+    }
+    public override TouchPointCollection GetIntermediateTouchPoints(IInputElement relativeTo) {
+        return new TouchPointCollection{GetTouchPoint(relativeTo)};
+    }
+    public static void Tap(Button target) {
+        target.UpdateLayout();
+        var source=PresentationSource.FromVisual(target);
+        var root=(UIElement)source.RootVisual;
+        var center=target.TranslatePoint(new Point(target.ActualWidth/2,target.ActualHeight/2),root);
+        var hit=root.InputHitTest(center) as DependencyObject;
+        if(hit==null || (hit!=target && !target.IsAncestorOf(hit)))throw new Exception("Touch target is occluded: "+target.Content);
+        bool down=false,up=false,clicked=false;
+        EventHandler<TouchEventArgs> onDown=(s,e)=>down=true,onUp=(s,e)=>up=true;
+        RoutedEventHandler onClick=(s,e)=>clicked=true;
+        target.AddHandler(UIElement.PreviewTouchDownEvent,onDown,true);root.AddHandler(UIElement.PreviewTouchUpEvent,onUp,true);
+        target.Click+=onClick;
+        var finger=new HandbookTestFinger(source,center);
+        try {
+            finger.Activate();
+            // A hidden desktop window cannot win the global screen hit-test. Capture
+            // the control that WPF independently hit above, inside this window.
+            if(!finger.Capture(target))throw new Exception("The offscreen touch could not capture its target.");
+            finger.action=TouchAction.Down;finger.ReportDown();
+            // A scroll viewer may capture the first contact. There is no movement
+            // in this tap; keep the release in the isolated presentation source.
+            if(finger.Captured!=target)finger.Capture(target);
+            finger.action=TouchAction.Up;finger.ReportUp();
+        } finally {
+            finger.Deactivate();target.RemoveHandler(UIElement.PreviewTouchDownEvent,onDown);
+            root.RemoveHandler(UIElement.PreviewTouchUpEvent,onUp);target.Click-=onClick;
+        }
+        if(!down || !up)throw new Exception("The WPF touch sequence missed "+target.Content+" (down="+down+", up="+up+").");
+        if(!clicked)target.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+    }
+}
+'@
+    }
+    [HandbookTestFinger]::Tap($button)
+}
 function PixelHash($bitmap) {
     $converted=[Windows.Media.Imaging.FormatConvertedBitmap]::new($bitmap,[Windows.Media.PixelFormats]::Bgra32,$null,0)
     $stride=$converted.PixelWidth*4
@@ -70,6 +131,109 @@ function Find-Visual($element,[type]$type) {
         if ($hit) {return $hit}
     }
 }
+function Portrait-Images($element) {
+    if($element -is [Windows.Controls.Image] -and $element.Source -is [Windows.Media.Imaging.BitmapSource]) { $element }
+    for($i=0;$i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($element);$i++) {
+        Portrait-Images ([Windows.Media.VisualTreeHelper]::GetChild($element,$i))
+    }
+}
+function Open-Setup($battle,[bool]$opponent) {
+    (Field $battle 'pages').SelectedIndex=0
+    Pump 70
+    $view=Find-Visual $battle ($assembly.GetType('BattleSetupView'))
+    if(!$view){throw '对阵配置页未显示'}
+    Click (Field $view 'sides')[[int]$opponent]
+    Pump 70
+    return ,$view
+}
+function Check-CompactBag($button,[string]$kind,[int]$id) {
+    $owner=[Windows.Window]::GetWindow($button)
+    $editor=Field $owner 'left'
+    $original=$editor.Export()
+    $state=@{Error=$null;Done=$false}
+    $timer=[Windows.Threading.DispatcherTimer]::new()
+    $timer.Interval=[TimeSpan]::FromMilliseconds(110)
+    $timer.add_Tick({
+        $timer.Stop();$picker=$owner.OwnedWindows|Select-Object -First 1
+        try {
+            if(!$picker){throw "$kind 背包未打开"}
+            $color=$picker.Background.Color
+            Check ($picker.TryFindResource('HudCanvas') -and ($color.R+$color.G+$color.B) -gt 650 -and
+                $picker.ActualWidth -le $owner.ActualWidth+1) "$kind 背包跟随 390px 主窗使用浅色布局"
+            $apply=Field $picker 'accept'
+            $bottom=$apply.TranslatePoint([Windows.Point]::new(0,$apply.ActualHeight),$picker.Content).Y
+            Check ($apply.ActualHeight -ge 44 -and $apply.ActualWidth -ge 120 -and $picker.Content.ActualHeight-$bottom -le 12) "$kind 主动作固定在底边，触区高至少 44、宽至少 120"
+            if($kind -eq 'mark') {
+                $filters=Field $picker 'filterButton'
+                Tap-HudButton $filters;Pump 60
+                Check ((Field $picker 'inlineFilters').IsVisible -and $picker.OwnedWindows.Count -eq 0) '一次触碰即可在刻印背包内筛选'
+                Tap-HudButton (Field $picker 'ownerOptions')[2]
+                Tap-HudButton (Field $picker 'sortOptions')[4]
+                $found=Field $picker 'matches'
+                $filterState=Prop $picker 'FilterState'
+                Check ($found.Count -gt 0 -and @($found|Where-Object {$_.Mark.Owners.Length -gt 0}).Count -eq 0 -and
+                    $filterState.Owner -eq 2 -and $filterState.Sort -eq 4) '就地按非专属、速度筛选，候选即时更新'
+                Save-View $picker 'hud-bag-390-inline-filter'
+                Tap-HudButton $filters
+            }
+            (Field $picker 'search').Text=$id.ToString()
+            if($kind -eq 'title') {
+                $list=Field $picker 'list'
+                Wait-Until {$list.SelectedItem.Id -eq $id} '称号未选中'
+                Check ($list.Background.ToString() -eq $picker.TryFindResource('HudSurface').ToString()) '称号列表使用统一底色'
+                Wait-Until {$list.ItemContainerGenerator.ContainerFromItem($list.SelectedItem)} '称号候选未显示'
+                $row=$list.ItemContainerGenerator.ContainerFromItem($list.SelectedItem)
+                Check-Icon (Find-Visual $row ($assembly.GetType('BattleIcon'))) 'title' 494
+                Check-Icon (Field $picker 'icon') 'title' 494
+                Check (@(Visible-Labels $row) -contains '✓ 试戴中' -and $apply.Content -eq '佩戴称号') '称号行显示试戴勾选，底部明确佩戴动作'
+            } else {
+                $grid=Field $picker 'grid'
+                Wait-Until {$grid.ItemContainerGenerator.ContainerFromIndex(0)} '装备候选未显示'
+                $chosen=$grid.ItemContainerGenerator.ContainerFromIndex(0).Content.Children[0]
+                Tap-HudButton $chosen
+                Check ((Field $picker 'candidate').Id -eq $id) "$kind 窄屏候选可点选"
+                $tileIcon=Find-Visual $chosen ($assembly.GetType('BattleIcon'))
+                Check-Icon $tileIcon $kind $id
+                if($kind -eq 'mark') {
+                    $summary=Field $picker 'markPanel'
+                    $fold=Field $summary 'compactSummary'
+                    Check ($fold.IsVisible -and (Field $summary 'stats').Visibility -eq 'Collapsed' -and
+                        $grid.ActualHeight -ge 124) '窄屏刻印背包初始可见三孔与完整一行候选'
+                    Click $fold
+                    Check ((Field $summary 'stats').Visibility -eq 'Visible' -and
+                        (Field $summary 'markStats')[5].Text.Length -gt 0) '手机宽度可展开试装后的六维'
+                } else {
+                    Check ((Field $picker 'inspectionIcon').IsVisible -and
+                        (Field $picker 'sourceText').Text.Length -gt 0) "$kind 选中后可读游戏装备原文"
+                }
+            }
+            if($kind -ne 'title') {
+                Check ($apply.Content -eq '完成') '已装备物品可直接完成'
+                $alternate=if($kind -eq 'mark'){42433}else{((Field $picker 'all')|Where-Object {$_.Id -ne $id}|Select-Object -First 1).Id}
+                (Field $picker 'search').Text=$alternate.ToString()
+                $grid.UpdateLayout();Pump 50
+                $other=$grid.ItemContainerGenerator.ContainerFromIndex(0).Content.Children[0]
+                Tap-HudButton $other
+                $expected=switch($kind){'mark'{'装备到第 2 孔'}'suit'{'穿上套装'}'cloth'{'戴上目镜'}}
+                Check ($apply.Content -eq $expected -and [Windows.Automation.AutomationProperties]::GetItemStatus($other) -eq '✓ 试装中') "$kind 试装勾选与实际确认动作一致"
+            }
+            Save-View $picker ("hud-bag-390-"+$kind)
+            $remove=Field $picker 'remove'
+            Tap-HudButton $remove
+            Check ($picker.IsVisible -and $apply.Content -eq '确认卸下' -and $remove.Content -eq '撤销卸下') "$kind 卸下进入可撤回试装"
+            Tap-HudButton $remove
+            Check ($picker.IsVisible -and $apply.Content -ne '确认卸下') "$kind 撤销卸下留在原窗口"
+            Tap-HudButton $remove
+            Tap-HudButton (Get-Button $picker '取消')
+        } catch {$state.Error=$_} finally {if($picker){$picker.Close()};$state.Done=$true}
+    }.GetNewClosure())
+    $timer.Start();Click $button
+    Wait-Until {$state.Done} '窄屏背包操作未完成'
+    if($state.Error){throw $state.Error}
+    $after=$editor.Export()
+    Check ($after.SuitId -eq $original.SuitId -and $after.TitleId -eq $original.TitleId -and
+        $after.EyewearId -eq $original.EyewearId -and ($after.MarkIds -join ',') -eq ($original.MarkIds -join ',')) "$kind 取消后保留全部原装备"
+}
 function Check-TypePicker($button,[int]$id,[int]$element,[bool]$select=$false) {
     $owner=[Windows.Window]::GetWindow($button)
     $state=@{Error=$null;Done=$false}
@@ -84,8 +248,12 @@ function Check-TypePicker($button,[int]$id,[int]$element,[bool]$select=$false) {
             $search.Text=$id.ToString()
             Wait-Until { $list.SelectedItem.Id -eq $id -and $list.ItemContainerGenerator.ContainerFromIndex(0) } '属性候选未显示'
             $tile=$list.ItemContainerGenerator.ContainerFromIndex(0)
-            $image=Find-Visual $tile ([Windows.Controls.Image])
-            Check ($image.Source -and (PixelHash $image.Source) -eq (PixelHash $art.TypeIcon($element))) "候选 #$id 使用属性 #$element 的真实图标"
+            $pixels=@(Portrait-Images $tile|ForEach-Object {PixelHash $_.Source})
+            Check ($pixels -contains (PixelHash $art.TypeIcon($element))) "候选 #$id 使用属性 #$element 的真实图标"
+            if($picker.Title -eq '选择精灵') {
+                $portrait=$art.GetType().GetMethod('PetPortrait',$flags).Invoke($art,@((Field $book 'originals'),$id))
+                if($portrait){Check ($pixels -contains (PixelHash $portrait)) "候选 #$id 的游戏头像与图鉴一致"}
+            }
             if ($select) {Click (Get-Button $picker '确定')}
         } catch { $state.Error=$_ } finally { if ($picker -and $picker.IsVisible) { $picker.Close() }; $state.Done=$true }
     }.GetNewClosure())
@@ -93,6 +261,43 @@ function Check-TypePicker($button,[int]$id,[int]$element,[bool]$select=$false) {
     Click $button
     Wait-Until { $state.Done } '没有打开精灵或技能选择窗口'
     if ($state.Error) {throw $state.Error}
+}
+function Check-CompactBookRemoval($ed,$hostWindow) {
+    $original=$ed.Export()
+    $previousWidth=$hostWindow.Width;$previousHeight=$hostWindow.Height
+    $state=@{Error=$null;Done=$false}
+    $timer=[Windows.Threading.DispatcherTimer]::new()
+    $timer.Interval=[TimeSpan]::FromMilliseconds(105)
+    $timer.add_Tick({
+        $timer.Stop();$picker=$hostWindow.OwnedWindows|Select-Object -First 1
+        try {
+            Check ($picker -and $picker.ActualWidth -le 391 -and -not $picker.TryFindResource('HudCanvas')) '浅色图鉴的窄屏背包跟随主窗宽度'
+            Tap-HudButton (Field $picker 'remove')
+            $apply=Field $picker 'accept'
+            $preview=Field $picker 'markPanel'
+            $activeEditor=Field $book 'editor'
+            Check ($apply.Content -eq '确认卸下' -and (Field $preview 'names')[1].Text -eq '空槽' -and
+                $activeEditor.Export().MarkIds[1] -eq $original.MarkIds[1]) '卸下试装可预览空孔，确认前仍保留原装配'
+            Tap-HudButton $apply
+        } catch {$state.Error=$_} finally {if($picker -and $picker.IsVisible){$picker.Close()};$state.Done=$true}
+    }.GetNewClosure())
+    try {
+        $hostWindow.Width=390;$hostWindow.Height=700;Pump 100
+        $entry=Prop $book 'Current'
+        $null=$book.GetType().GetMethod('OpenDirectoryEntry',$flags).Invoke($book,@($entry.PSObject.BaseObject,$true))
+        ($hostWindow.FindName('PageTabs')).SelectedIndex=3
+        Wait-Until { (Field $book 'editor') -and (Field $book 'editor').IsVisible } '窄屏精灵资料未打开配装页'
+        $ed=Field $book 'editor'
+        $timer.Start();$ed.EditMark(1)
+        Wait-Until {$state.Done} '窄屏图鉴未打开指定孔位'
+        if($state.Error){throw $state.Error}
+        $after=$ed.Export()
+        Check ($after.MarkIds[1] -eq 0 -and $after.MarkIds[0] -eq $original.MarkIds[0] -and
+            $after.MarkIds[2] -eq $original.MarkIds[2]) '点击确认后只卸下指定孔位'
+    } finally {
+        $timer.Stop();$ed.Apply($original)
+        $hostWindow.Width=$previousWidth;$hostWindow.Height=$previousHeight;Pump 100
+    }
 }
 function Select-BookPet([int]$id) {
     ($window.FindName('Navigation')).SelectedIndex=0
@@ -454,23 +659,37 @@ public sealed class BattleEquipmentOffline : HttpMessageHandler {
     $secondKey=Training-Key $second.Export()
     $editor=Select-BookPet 1
     Check ((Training-Key $editor.Export()) -eq $firstKey -and $secondKey -eq '7|4,36,80,40,110,120|42431,42430,42432') '两只精灵各自保存六项学习力与三个孔位'
+    Check-CompactBookRemoval $editor $window
+    $editor=Select-BookPet 1
     Click ($window.FindName('PrimaryAction'))
     $current=$assembly.GetType('BattleWindow').GetField('current',$static)
     Wait-Until { $current.GetValue($null) } '没有打开对战模拟'
     $battle=$current.GetValue($null)
     $left=Field $battle 'left'
     $right=Field $battle 'right'
+    $setup=Open-Setup $battle $false
     Check ($left.Export().SuitId -eq 337 -and $left.Export().EyewearId -eq 1300773 -and
         $left.Export().TitleId -eq 152 -and $right.Export().SuitId -eq 0) '带入对战只更新我方配置'
     Check ((Training-Key $left.Export()) -eq $firstKey -and (Training-Key $right.Export()) -eq $secondKey) '首次从详情带入对战，我方与默认对方都读各自保存的六项学习力和三孔顺序'
     $leftTabs=Field $left 'tabs'
+    $training=Field $left 'training'
+    $natureCombo=Field $left 'nature'
+    Check ($leftTabs.SelectedItem.Header -eq '技能' -and !$training.IsExpanded -and
+        $training.Header.Text.Contains('Lv.'+$left.Export().Level)) '备战默认直接显示已配技能，培养设置只占一行等级和性格'
+    Save-View $battle 'battle-ready'
+    $training.IsExpanded=$true;Pump 70
+    $oldNature=$natureCombo.SelectedIndex
+    $natureCombo.SelectedIndex=($oldNature+1)%$natureCombo.Items.Count
+    Check ($natureCombo.IsVisible -and (Field $left 'iv').IsVisible -and
+        $training.Header.Text.Contains($natureCombo.SelectedItem.Label.Split('·')[0].Trim())) '可展开编辑个体值与性格，收起摘要同步刷新'
+    $natureCombo.SelectedIndex=$oldNature;$training.IsExpanded=$false
     $pet=$db.Pets[$left.Export().PetId]
     $petIcon=Field (Field $left 'petLine') 'icon'
     Check ($petIcon.Source -and (PixelHash $petIcon.Source) -eq (PixelHash $art.TypeIcon($pet.Type))) '对阵精灵按钮显示对应的属性图标'
     Check-TypePicker (Field $left 'petButton') $pet.Id $pet.Type
     $dual=$db.Pets.Values|Where-Object {$_.Type -eq 21}|Sort-Object Id|Select-Object -First 1
     Check-TypePicker (Field $left 'petButton') $dual.Id 21
-    $leftTabs.SelectedIndex=1
+    $left.ShowSkills()
     $skill=$db.Moves[$left.Export().MoveIds[0]]
     $skillIcon=Field (Field $left 'skillLines')[0] 'icon'
     $skillType=if ($skill.Category -eq 4) {-1} else {$skill.Type}
@@ -492,15 +711,38 @@ public sealed class BattleEquipmentOffline : HttpMessageHandler {
     Pump 90
     $null=$leftTabs.Items[2].Focus()
     $null=$leftTabs.Items[2].MoveFocus([Windows.Input.TraversalRequest]::new([Windows.Input.FocusNavigationDirection]::Right))
-    Check ($leftTabs.SelectedIndex -eq 3) '圆角分段仍支持键盘方向导航'
+    Check ($leftTabs.SelectedIndex -eq 3) '备战分页支持键盘方向导航'
     Save-View $battle 'battle-gear'
-    $wide=$battle.Width
-    $battle.Width=390
+    $wide=$battle.Width; $tall=$battle.Height
+    $battle.Width=390;$battle.Height=700
     Pump 120
-    $pair=((Field $battle 'pages').Items[0].Content).Content
-    Check ([Windows.Controls.Grid]::GetRow($pair.Children[1]) -eq 1) '390 宽度下对手移至下一行'
+    $setup=Open-Setup $battle $true
+    $sides=Field $setup 'sides'
+    Check ((Prop $setup 'OpponentSelected') -and $right.IsVisible -and !$left.IsVisible -and
+        $sides[0].IsVisible -and $sides[1].IsVisible -and $sides[1].ActualHeight -ge 36) '390×700 可单击换边，两个入口始终可见'
+    $setup=Open-Setup $battle $false
+    Check ($left.IsVisible -and !$right.IsVisible -and $leftTabs.SelectedIndex -eq 3 -and $rightTabs.SelectedIndex -eq 2) '切回我方保留双方各自的编辑分页'
     Save-View $battle 'battle-390'
-    $battle.Width=$wide
+    $left.ShowSkills();Pump 90
+    Check ($leftTabs.SelectedItem.Header -eq '技能' -and ((Field $left 'skillButtons')|Where-Object {$_.IsVisible}).Count -eq 5) '390×700 保留四个普通槽与独立的第五技能'
+    Save-View $battle 'battle-ready-390'
+    $changePet=$left.GetType().GetMethod('SwitchPet',$flags)
+    $originalPetId=$left.Export().PetId
+    $null=$changePet.Invoke($left,@([int]5000))
+    $fifth=$db.Moves[$left.Export().MoveIds[4]]
+    $fifthButton=(Field $left 'skillButtons')[4]
+    Check ($fifthButton.IsEnabled -and @($db.Pets[5000].Fifth) -contains $fifth.Id) '圣灵谱尼有可操作的真实第五技能'
+    $fifthElement=if($fifth.Category -eq 4){-1}else{$fifth.Type}
+    Check-TypePicker $fifthButton $fifth.Id $fifthElement
+    $null=$changePet.Invoke($left,@([int]$originalPetId))
+    Check ((Training-Key $left.Export()) -eq $firstKey) '查看另一只精灵的第五技能后原学习力与三个孔位保留'
+    $leftTabs.SelectedIndex=3
+    Check-CompactBag (Field (Field $left 'suitSlot') 'Button') 'suit' 337
+    Check-CompactBag (Field (Field $left 'eyewearSlot') 'Button') 'cloth' 1300773
+    Check-CompactBag (Field $left 'titleButton') 'title' 494
+    $leftTabs.SelectedIndex=2
+    Check-CompactBag (Field (Field $left 'markSlots')[1] 'Button') 'mark' 42432
+    $battle.Width=$wide;$battle.Height=$tall
     $switch=$left.GetType().GetMethod('SwitchPet',$flags)
     $null=$switch.Invoke($left,@([int]7))
     $null=$switch.Invoke($left,@([int]$restored.PetId))
@@ -516,28 +758,28 @@ public sealed class BattleEquipmentOffline : HttpMessageHandler {
     $b=[BattleFighter]::new($db,$right.Export(),[BattleMode]::PvP)
     $move=$db.Moves[(Field $battle 'leftSkill').SelectedItem.Id]
     $other=$db.Moves[(Field $battle 'rightSkill').SelectedItem.Id]
-    (Field $battle 'leftSkill').UpdateLayout()
-    Check (@(Visible-Labels (Field $battle 'leftSkill')) -contains $move.Name) '折叠的试算技能选择框显示中文技能名'
-    $damageIcon=Find-Visual (Field $battle 'leftSkill') ([Windows.Controls.Image])
+    Check ((Field $battle 'moveSummary').Text -eq $move.Name) '试算页直接显示选中技能的中文名'
     $damageType=if ($move.Category -eq 4) {-1} else {$move.Type}
-    Check ($damageIcon.Source -and (PixelHash $damageIcon.Source) -eq (PixelHash $art.TypeIcon($damageType))) '试算选招显示对应的属性图标'
+    Check ((PixelHash (Field $battle 'currentMoveIcon').Source) -eq (PixelHash $art.TypeIcon($damageType))) '试算选招显示对应的属性图标'
     [BattleEngine]::PreparePreview($a,$b,$move,$other,(Field $battle 'room').SelectedIndex -eq 0)
     $hits=[BattleEngine]::HitRange($move)
     $low=[BattleEngine]::Damage($db,$a,$b,$move,217,$false,$hits[0])
     $high=[BattleEngine]::Damage($db,$a,$b,$move,255,$false,$hits[1])
     $range=if($low -eq $high) {"$high"} else {"$low – $high"}
-    Check ((Field $battle 'leftResult').Children[1].Text -eq $range -and (Field $battle 'problem').Text -eq '') '界面红伤范围等于含双方装备的引擎结果'
+    Check (([Windows.LogicalTreeHelper]::FindLogicalNode((Field $battle 'leftResult'),'DamageRange')).Text -eq $range -and (Field $battle 'problem').Text -eq '') '界面红伤范围等于含双方装备的引擎结果'
     $null=$battle.GetType().GetMethod('Run',$flags).Invoke($battle,@())
-    Check ((Field $battle 'log').Children.Count -gt 0 -and (Field $battle 'outcome').Text.Length -gt 0) '双方配装产生逐回合记录'
+    $play=Field $battle 'play'
+    Check ($play.Session.History.Count -gt 1 -and $play.Frame.Log.Length -gt 0 -and $play.Frame.Outcome.Length -gt 0) '双方配装产生可回看的逐回合记录'
     $rightFile=Join-Path $scratch '7.json'
     $leftFile=Join-Path $scratch '1.json'
     $rightSaved=(Get-FileHash $rightFile).Hash
+    $setup=Open-Setup $battle $true
     (Field $right 'ev')[0].Text='34'
     Equip-Mark $right 2 42434
     $rightTrial=Training-Key $right.Export()
     Check ($rightTrial -ne $secondKey -and (Get-FileHash $rightFile).Hash -eq $rightSaved) '对手的临时学习力和刻印只存在于对战'
-    Click (Get-Button $battle '模拟一场')
-    $previousRange=(Field $battle 'leftResult').Children[1].Text
+    $null=$battle.GetType().GetMethod('Run',$flags).Invoke($battle,@())
+    $previousRange=([Windows.LogicalTreeHelper]::FindLogicalNode((Field $battle 'leftResult'),'DamageRange')).Text
     Set-Effort $editor @(210,12,175,10,9,52)
     Equip-Mark $editor 0 42433
     $updatedKey=Training-Key $editor.Export()
@@ -546,7 +788,9 @@ public sealed class BattleEquipmentOffline : HttpMessageHandler {
     Check ([object]::ReferenceEquals($current.GetValue($null),$battle) -and $updatedKey -ne $firstKey -and
         $left.Export().TitleId -eq 152 -and $right.Export().TitleId -eq 154 -and
         (Training-Key $right.Export()) -eq $rightTrial) '从右上再次打开现有窗口，只更新我方，双方保留各自的能力称号'
-    Check ((Field $battle 'log').Children.Count -eq 0 -and (Field $battle 'leftResult').Children[1].Text -ne $previousRange) '重新带入时立即刷新我方伤害、清除旧回合记录'
+    Check (($null -eq $play.Frame -or $play.Session.History.Count -le 1) -and
+        ([Windows.LogicalTreeHelper]::FindLogicalNode((Field $battle 'leftResult'),'DamageRange')).Text -ne $previousRange) '重新带入时立即刷新我方伤害、清除旧回合记录'
+    $setup=Open-Setup $battle $false
     $leftSaved=(Get-FileHash $leftFile).Hash
     (Field $left 'ev')[4].Text='29'
     Equip-Mark $left 2 42435
@@ -572,7 +816,9 @@ public sealed class BattleEquipmentOffline : HttpMessageHandler {
     $left=Field $battle 'left'; $right=Field $battle 'right'
     Check ((Training-Key $left.Export()) -eq $updatedKey -and (Training-Key $right.Export()) -eq $rightTrial -and
         $left.Export().TitleId -eq 152 -and $right.Export().TitleId -eq 154) '从精灵总览重新打开，使用图鉴保存的六维、三孔和能力称号，同时保留对手试装'
+    $setup=Open-Setup $battle $false
     Check-TypePicker (Field $left 'petButton') 7 $db.Pets[7].Type $true
+    $setup=Open-Setup $battle $true
     Check-TypePicker (Field $right 'petButton') 1 $db.Pets[1].Type $true
     Check ((Training-Key $left.Export()) -eq $secondKey -and (Training-Key $right.Export()) -eq $updatedKey) '双方使用各自的精灵选择器时读入目标精灵的图鉴配置'
     Check-TypePicker (Field $right 'petButton') 7 $db.Pets[7].Type $true
@@ -585,6 +831,7 @@ public sealed class BattleEquipmentOffline : HttpMessageHandler {
     Click ($window.FindName('PrimaryAction'))
     Wait-Until { (Training-Key $left.Export()) -eq $updatedKey } '详情按钮未更新当前我方'
     Check ((Training-Key $right.Export()) -eq $rightTrial) '更新对手对应的图鉴后，带入我方仍保留当前对手临时配置'
+    $setup=Open-Setup $battle $true
     Check-TypePicker (Field $right 'petButton') 1 $db.Pets[1].Type $true
     Check-TypePicker (Field $right 'petButton') 7 $db.Pets[7].Type $true
     Check ((Training-Key $right.Export()) -eq $newSecond -and $newSecond -ne $secondKey) '再次主动切入对手时读取新版图鉴，旧缓存不会盖住新的学习力和刻印'

@@ -29,19 +29,35 @@ public sealed partial class Handbook {
     }
     void LayoutPetPage() {
         bool wide=section==Pets && Current!=null && window.ActualWidth>=1110;
-        var info=Find<StackPanel>("DetailPane");var identity=Find<StackPanel>("HeroIdentity");
+        bool phone=PhoneLayout, compact=section==Pets && tabs.SelectedIndex>=2;
+        bool artFirst=phone && !compact;
+        var info=Find<StackPanel>("DetailPane");var identity=Find<Grid>("HeroIdentity");
         var stage=Find<Grid>("ArtStage");var portrait=Find<Image>("Portrait");
         Find<ColumnDefinition>("HeroWidth").Width=new GridLength(wide?0.92:1,GridUnitType.Star);
         Find<ColumnDefinition>("BookGap").Width=new GridLength(wide?13:0);
         Find<ColumnDefinition>("InfoWidth").Width=wide?new GridLength(1.38,GridUnitType.Star):new GridLength(0);
         Grid.SetColumn(info,wide?2:0);Grid.SetRow(info,wide?0:1);
-        Grid.SetColumnSpan(identity,wide?2:1);Grid.SetRow(stage,wide?1:0);Grid.SetColumn(stage,wide?0:1);Grid.SetColumnSpan(stage,wide?2:1);
+        Grid.SetRow(identity,artFirst?1:0);Grid.SetColumnSpan(identity,wide || artFirst?2:1);
+        Grid.SetRow(stage,wide?1:0);Grid.SetColumn(stage,wide || artFirst?0:1);Grid.SetColumnSpan(stage,wide || artFirst?2:1);
         stage.Margin=wide?new Thickness(0,14,0,0):new Thickness(0);
-        tabs.Margin=wide?new Thickness(0,0,0,0):new Thickness(0,13,0,0);
-        bool compact=section==Pets && tabs.SelectedIndex>=2;
-        Find<Border>("Feature").MinHeight=wide?398:compact?130:230;
-        portrait.Height=wide?Math.Max(200,Math.Min(320,window.ActualHeight*0.37)):compact?115:213;
-        Find<TextBlock>("TitleText").FontSize=wide?29:compact?26:32;
+        stage.Background=artFirst?(Brush)window.FindResource("PhoneArtBackground"):Brushes.Transparent;
+        identity.Margin=artFirst?new Thickness(17,12,17,4):new Thickness(0);
+        tabs.Margin=new Thickness(0,wide || phone?0:13,0,0);
+        var feature=Find<Border>("Feature");
+        feature.MinHeight=wide?398:phone?(compact?113:0):compact?130:230;
+        feature.Padding=artFirst?new Thickness(0):phone?new Thickness(16,7,16,7):new Thickness(19,16,19,16);
+        feature.CornerRadius=new CornerRadius(phone?0:18);
+        portrait.Margin=artFirst?new Thickness(18,8,18,19):new Thickness(6,0,6,0);
+        portrait.Height=wide?Math.Max(200,Math.Min(320,window.ActualHeight*0.37)):artFirst?Math.Max(134,Math.Min(218,window.ActualHeight*.28)):phone?98:compact?115:213;
+        var name=Find<TextBlock>("TitleText");name.FontSize=phone?(compact?22:26):wide?29:compact?26:32;
+        name.Margin=new Thickness(0,artFirst?1:5,6,artFirst?3:8);
+        var primary=Find<Button>("PrimaryAction");Grid.SetColumn(primary,artFirst?1:0);Grid.SetRow(primary,artFirst?0:1);
+        primary.MinHeight=phone?40:0;primary.Margin=artFirst?new Thickness(8,0,0,0):new Thickness(0,phone?7:18,0,0);
+        primary.VerticalAlignment=VerticalAlignment.Center;primary.Foreground=phone?Brushes.White:Accent;
+        primary.Background=phone?BattleUI.Ink:BattleUI.Selected;
+        var zoom=Find<Button>("Zoom");zoom.Background=artFirst?Brushes.White:Canvas;
+        zoom.Margin=artFirst?new Thickness(0,0,9,6):new Thickness(0);
+        Find<TextBlock>("ArtKind").Margin=artFirst?new Thickness(12,0,6,9):new Thickness(7,0,7,0);
         var worn=Find<UniformGrid>("WornMarks");
         worn.Visibility=section==Pets && (wide || tabs.SelectedIndex<=1) && worn.Children.Count>0?Visibility.Visible:Visibility.Collapsed;
     }

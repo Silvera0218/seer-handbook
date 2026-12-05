@@ -185,8 +185,9 @@ internal sealed class BattleElementLine : DockPanel
     readonly Image icon=new Image { Width=22,Height=22,Stretch=Stretch.Uniform,Margin=new Thickness(0,0,6,0) };
     readonly TextBlock title=BattleUI.Text("",13,BattleUI.Ink);
 
-    internal BattleElementLine()
+    internal BattleElementLine(bool hud=false)
     {
+        if(hud)title.Foreground=BattleHud.Ink;
         RenderOptions.SetBitmapScalingMode(icon,BitmapScalingMode.HighQuality);
         Children.Add(icon);
         Children.Add(title);
@@ -198,6 +199,24 @@ internal sealed class BattleElementLine : DockPanel
         icon.Source=type!=0 && art!=null?art.TypeIcon(type):null;
         icon.Visibility=icon.Source==null?Visibility.Collapsed:Visibility.Visible;
         icon.ToolTip=icon.Source==null?null:type==-1?"属性技能":catalog.TypeName(type);
+    }
+
+    internal FrameworkElement HudMove(int slot,TextBlock details)
+    {
+        Children.Clear();
+        bool fifth=slot==4;
+        var row=new DockPanel {VerticalAlignment=VerticalAlignment.Center};
+        if(fifth) {
+            var label=BattleHud.Text("第五技能",12,BattleHud.Warm);
+            label.Margin=new Thickness(0,0,13,0);row.Children.Add(label);
+        }
+        icon.Margin=new Thickness(0,0,8,0);icon.Width=icon.Height=25;
+        row.Children.Add(icon);
+        var info=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
+        title.FontSize=15;title.FontWeight=FontWeights.SemiBold;title.Margin=new Thickness(0,0,0,3);
+        title.TextWrapping=TextWrapping.Wrap;info.Children.Add(title);
+        details.Foreground=BattleHud.Muted;details.FontSize=12;info.Children.Add(details);
+        row.Children.Add(info);return row;
     }
 }
 
@@ -211,9 +230,11 @@ internal sealed class BattleChoice
     public bool IsAbility { get; set; }
     public BattleMark Mark { get; set; }
     internal ArtImages Art { get; set; }
+    internal OriginalArtStore Portraits {get;set;}
     public int ElementId { get; set; }
     public string ElementName { get; set; }
     public ImageSource ElementIcon { get { return ElementId!=0 && Art!=null?Art.TypeIcon(ElementId):null; } }
+    public ImageSource PetIcon {get {return Art==null?null:Art.PetPortrait(Portraits,Id);} }
     public string Display { get { return Label + (Id == 0 ? "" : "   #" + Id); } }
     public override string ToString() { return Label; }
 }
@@ -222,32 +243,41 @@ internal sealed class BattlePicker : Window
 {
     internal int? Result;
 
-    internal BattlePicker(Window owner, string title, IEnumerable<BattleChoice> choices, int selected)
+    internal BattlePicker(Window owner, string title, IEnumerable<BattleChoice> choices, int selected,bool pets=false)
     {
         Title = title;
         Owner = owner;
-        HandbookTheme.Apply(this);
+        var skin=BattleSetupSkin.From(owner);
+        skin.Apply(this);
         Width = 425;
         Height = 480;
         MinWidth = 280;
         MinHeight = 280;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         FontFamily = new FontFamily("Microsoft YaHei UI");
-        Background = BattleUI.Paper;
+        Background = skin.Canvas;
+        Foreground = skin.Ink;
         var container = new DockPanel { Margin = new Thickness(16) };
         Content = container;
-        var search = BattleUI.NumberBox("按名称或编号搜索");
+        var search = skin.Box("按名称或编号搜索");
         search.Text = "";
-        var label = BattleUI.Field("名称或编号", search);
+        var label = skin.Field("名称或编号", search);
         label.Margin = new Thickness(0,0,0,10);
         DockPanel.SetDock(label, Dock.Top);
         container.Children.Add(label);
         var all = choices.ToArray();
-        var list = new ListBox { BorderBrush = BattleUI.Line, HorizontalContentAlignment=HorizontalAlignment.Stretch };
-        if (all.Any(x=>x.ElementId!=0)) list.ItemTemplate=BattleUI.ElementTemplate("Display");
+        var list = new ListBox { BorderBrush = skin.Line, HorizontalContentAlignment=HorizontalAlignment.Stretch };
+        if(skin.Hud){list.Background=skin.Surface;list.Foreground=skin.Ink;}
+        if(skin.Hud && pets) {
+            Width=Math.Min(558,SystemParameters.WorkArea.Width);
+            Height=Math.Min(547,SystemParameters.WorkArea.Height);
+            BattleSetupLayout.PetCandidates(list);
+        }
+        else if (all.Any(x=>x.ElementId!=0)) list.ItemTemplate=BattleUI.ElementTemplate("Display");
         else list.DisplayMemberPath="Display";
+        skin.FitOwner(this);
         VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
-        var detail = BattleUI.Text("", 12, BattleUI.Muted);
+        var detail = skin.Text("", 12, skin.Muted);
         detail.MinHeight = 24;
         var footer = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 8, 0, 0) };
         Action choose = () => {
@@ -256,7 +286,7 @@ internal sealed class BattlePicker : Window
             Result = item.Id;
             DialogResult = true;
         };
-        var accept = BattleUI.Button("确定", choose, true);
+        var accept = skin.Button("确定", choose, true);
         accept.MinWidth = 64;
         accept.IsDefault = true;
         DockPanel.SetDock(accept, Dock.Right);
@@ -327,8 +357,9 @@ public sealed class BattleEditor : UserControl
     readonly BattleCatalog catalog;
     readonly bool allowPetChange;
     readonly ArtImages art;
+    readonly BattleSetupSkin skin;
     readonly StackPanel layout = new StackPanel();
-    readonly TextBox level = BattleUI.NumberBox("等级"), iv = BattleUI.NumberBox("个体值");
+    readonly TextBox level, iv;
     readonly ComboBox nature = new ComboBox { MinHeight = 29, VerticalContentAlignment = VerticalAlignment.Center };
     readonly CheckBox awaken = new CheckBox { Content = "神谕觉醒", Foreground = BattleUI.Accent };
     readonly TextBox[] ev = new TextBox[6];
@@ -341,11 +372,13 @@ public sealed class BattleEditor : UserControl
     readonly TextBlock[] skillNotes = new TextBlock[5], markNotes = new TextBlock[3];
     readonly BattleGearSlot[] markSlots = new BattleGearSlot[3];
     MarkFilterState markFilter=new MarkFilterState();
-    BattleGearSlot suitSlot, eyewearSlot;
+    BattleGearSlot suitSlot, eyewearSlot, titleSlot;
     Button titleButton;
     readonly TextBlock equipmentNotes = BattleUI.Text("",12,BattleUI.Muted);
     readonly TabControl tabs = new TabControl();
     Button petButton;
+    readonly TextBlock trainingSummary;
+    readonly Expander training;
     int petId, suitId, titleId, eyewearId;
     int[] moves = new int[5], marks = new int[3];
     bool setting;
@@ -354,10 +387,19 @@ public sealed class BattleEditor : UserControl
     readonly Dictionary<int,BattleDraft> previousPets = new Dictionary<int,BattleDraft>();
     BattleBuild savedWhenLoaded;
     internal Func<int,BattleBuild> ReadPetBuild { get; set; }
+    internal OriginalArtStore PetOriginals {get;set;}
 
     public event EventHandler BuildChanged;
+    internal string PetName {get { BattlePet pet;return catalog.Pets.TryGetValue(petId,out pet)?pet.Name:"选择精灵"; }}
 
-    public void ShowSkills() { tabs.SelectedIndex = 1; }
+    internal Button TakePetButton()
+    {
+        var host=petButton.Parent as Panel;
+        if(host!=null)host.Children.Remove(petButton);
+        return petButton;
+    }
+
+    public void ShowSkills() { tabs.SelectedIndex = skin.Hud?0:1; }
 
     public void EditMark(int slot)
     {
@@ -374,41 +416,63 @@ public sealed class BattleEditor : UserControl
         this.catalog = catalog;
         this.allowPetChange = allowPetChange;
         this.art = art;
-        Content = layout;
-        Foreground = BattleUI.Ink;
+        skin=new BattleSetupSkin(allowPetChange);
+        Foreground=skin.Ink;
+        level=skin.Box("等级");iv=skin.Box("个体值");
+        total.Foreground=equipmentNotes.Foreground=skin.Muted;
+        awaken.Foreground=skin.Accent;
+        if(skin.Hud){nature.MinHeight=36;awaken.MinHeight=33;awaken.VerticalContentAlignment=VerticalAlignment.Center;}
+        var basics=new StackPanel();
         if (allowPetChange)
         {
-            petButton = BattleUI.Button("", ChangePet, false);
-            petLine = new BattleElementLine();
-            petButton.Content = petLine;
-            petButton.HorizontalContentAlignment = HorizontalAlignment.Left;
-            petButton.Margin = new Thickness(0,0,0,10);
+            petButton = skin.Button("", ChangePet, false);
+            petLine = new BattleElementLine(true);
+            petButton.Content=petLine;petButton.HorizontalAlignment=HorizontalAlignment.Right;
+            petButton.Background=Brushes.Transparent;petButton.BorderBrush=Brushes.Transparent;
+            petButton.BorderThickness=new Thickness(0,0,0,1);petButton.Padding=new Thickness(7,2,4,2);
             AutomationProperties.SetName(petButton, "选择精灵");
-            layout.Children.Add(petButton);
+            basics.Children.Add(petButton);
         }
         var basic = BattleUI.Columns(-1, -1, -2.3);
-        BattleUI.Place(basic, BattleUI.Field("等级", level), 0);
-        BattleUI.Place(basic, BattleUI.Field("个体值", iv), 1);
+        BattleUI.Place(basic, skin.Field("等级", level), 0);
+        BattleUI.Place(basic, skin.Field("个体值", iv), 1);
         AutomationProperties.SetName(nature, "性格");
         var natures = Enumerable.Range(0, BattleCatalog.Natures.Length)
             .Select(i => new BattleChoice { Id = i, Label = catalog.NatureLabel(i) }).ToList();
         nature.DisplayMemberPath = "Label";
         nature.ItemsSource = natures;
-        BattleUI.Place(basic, BattleUI.Field("性格", nature), 2);
-        layout.Children.Add(basic);
+        BattleUI.Place(basic, skin.Field("性格", nature), 2);
         awaken.Margin = new Thickness(0, 8, 0, 0);
-        layout.Children.Add(awaken);
+        if(skin.Hud) {
+            var fields=new StackPanel {Margin=new Thickness(0,6,0,5)};
+            fields.Children.Add(basic);fields.Children.Add(awaken);
+            trainingSummary=skin.Text("",13,skin.Ink);
+            training=new Expander {Header=trainingSummary,Content=fields,IsExpanded=false};
+            AutomationProperties.SetName(training,"培养设置");basics.Children.Add(training);
+        } else {
+            basics.Children.Add(basic);basics.Children.Add(awaken);
+        }
         tabs.Margin = new Thickness(0, 12, 0, 0);
-        tabs.BorderBrush = BattleUI.Line;
-        tabs.Background = Brushes.White;
-        BattleUI.StyleTabs(tabs,false);
-        AddPage("学习力", EffortPage());
-        AddPage("技能", SkillsPage());
+        tabs.BorderBrush = skin.Line;
+        tabs.Background = skin.Surface;
+        if(skin.Hud)BattleHud.StyleTabs(tabs);else BattleUI.StyleTabs(tabs,false);
+        if(skin.Hud) {
+            AddPage("技能",SkillsPage());AddPage("学习力",EffortPage());
+        } else {
+            AddPage("学习力",EffortPage());AddPage("技能",SkillsPage());
+        }
         AddPage("刻印", MarksPage());
         AddPage("装备", EquipmentPage());
-        layout.Children.Add(tabs);
+        if(skin.Hud) {
+            tabs.Margin=new Thickness(0);tabs.SelectedIndex=0;
+            layout.Children.Add(BattleSetupLayout.Loadout(basics,tabs,final));
+        } else {
+            layout.Children.Add(basics);
+            layout.Children.Add(tabs);
+        }
         notice.Margin = new Thickness(0, 6, 0, 0);
         layout.Children.Add(notice);
+        Content=layout;
         level.TextChanged += (s,e) => Changed();
         iv.TextChanged += (s,e) => Changed();
         nature.SelectionChanged += (s,e) => Changed();
@@ -427,7 +491,7 @@ public sealed class BattleEditor : UserControl
 
     void AddPage(string heading, UIElement content)
     {
-        var host = new Border { Padding = new Thickness(10), Child = content };
+        var host = new Border { Padding = skin.Hud?new Thickness(0,7,0,3):new Thickness(10), Child = content };
         tabs.Items.Add(new TabItem { Header = heading, Content = host, Padding = new Thickness(10,4,10,4) });
     }
 
@@ -437,22 +501,22 @@ public sealed class BattleEditor : UserControl
         var headings = BattleUI.Columns(-1, -0.9, -1.2, -0.8, -0.9);
         string[] columns = { "属性", "种族", "学习力", "配装", "面板" };
         for (int c = 0; c < columns.Length; c++)
-            BattleUI.Place(headings, BattleUI.Text(columns[c], 12, BattleUI.Muted), c);
+            BattleUI.Place(headings, skin.Text(columns[c], 12, skin.Muted), c);
         panel.Children.Add(headings);
         for (int stat = 0; stat < 6; stat++)
         {
             var row = BattleUI.Columns(-1, -0.9, -1.2, -0.8, -0.9);
             row.Margin = new Thickness(0, 3, 0, 0);
-            BattleUI.Place(row, BattleUI.Text(BattleCatalog.Names[stat], 13, BattleUI.Ink), 0);
-            race[stat] = BattleUI.Text("", 13, BattleUI.Muted);
+            BattleUI.Place(row, skin.Text(BattleCatalog.Names[stat], 13, skin.Ink), 0);
+            race[stat] = skin.Text("", 13, skin.Muted);
             BattleUI.Place(row, race[stat], 1);
-            ev[stat] = BattleUI.NumberBox(BattleCatalog.Names[stat] + "学习力");
+            ev[stat] = skin.Box(BattleCatalog.Names[stat] + "学习力");
             ev[stat].Margin = new Thickness(0,0,7,0);
             ev[stat].TextChanged += (s,e) => Changed();
             BattleUI.Place(row, ev[stat], 2);
-            bonus[stat] = BattleUI.Text("", 12, BattleUI.Muted);
+            bonus[stat] = skin.Text("", 12, skin.Muted);
             BattleUI.Place(row, bonus[stat], 3);
-            final[stat] = BattleUI.Text("", 16, BattleUI.Accent);
+            final[stat] = skin.Text("", 16, skin.Accent);
             final[stat].FontWeight = FontWeights.SemiBold;
             BattleUI.Place(row, final[stat], 4);
             panel.Children.Add(row);
@@ -465,7 +529,7 @@ public sealed class BattleEditor : UserControl
         for (int i = 0; i < options.Length; i++)
         {
             int[] allocation = values[i];
-            var b = BattleUI.Button(options[i], () => {
+            var b = skin.Button(options[i], () => {
                 var points = new int[6];
                 if (allocation.Length != 0) { points[allocation[0]]=254; points[allocation[1]]=252; points[allocation[2]]=4; }
                 setting = true;
@@ -482,29 +546,37 @@ public sealed class BattleEditor : UserControl
         return panel;
     }
 
-    StackPanel SkillsPage()
+    FrameworkElement SkillsPage()
     {
         var panel = new StackPanel();
         for (int i = 0; i < 5; i++)
         {
             int slot = i;
             string label = i == 4 ? "第五技能" : "技能 " + (i + 1);
-            var name = BattleUI.Text(label, 12, BattleUI.Muted);
-            var button = BattleUI.Button("", () => PickSkill(slot), false);
-            skillLines[i]=new BattleElementLine();
-            button.Content=skillLines[i];
+            var name = skin.Text(label, 12, skin.Muted);
+            var button = skin.Button("", () => PickSkill(slot), false);
+            skillLines[i]=new BattleElementLine(skin.Hud);
             AutomationProperties.SetName(button, label);
             button.HorizontalContentAlignment = HorizontalAlignment.Left;
-            var row = BattleUI.Columns(62, -1);
-            BattleUI.Place(row, name, 0);
-            BattleUI.Place(row, button, 1);
             skillButtons[i] = button;
+            skillNotes[i] = skin.Text("", 11, skin.Muted);
+            if(skin.Hud)
+            {
+                button.Margin=new Thickness(2,0,7,0);button.Padding=new Thickness(3,7,3,7);
+                button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.VerticalContentAlignment=VerticalAlignment.Stretch;
+                button.Content=skillLines[i].HudMove(i,skillNotes[i]);
+                button.Background=Brushes.Transparent;
+                button.BorderThickness=new Thickness(0,0,0,i==4?0:1);button.BorderBrush=BattleHud.Line;
+                continue;
+            }
+            button.Content=skillLines[i];
+            var row=BattleUI.Columns(62,-1);
+            BattleUI.Place(row,name,0);BattleUI.Place(row,button,1);
             panel.Children.Add(row);
-            skillNotes[i] = BattleUI.Text("", 11, BattleUI.Muted);
             skillNotes[i].Margin = new Thickness(62, 2, 0, 7);
             panel.Children.Add(skillNotes[i]);
         }
-        return panel;
+        return skin.Hud?(FrameworkElement)BattleSetupLayout.Skills(skillButtons):panel;
     }
 
     StackPanel MarksPage()
@@ -514,13 +586,13 @@ public sealed class BattleEditor : UserControl
         for (int i = 0; i < 3; i++)
         {
             int slot = i;
-            markSlots[i] = new BattleGearSlot(art,"mark","刻印 " + (i+1),() => PickMark(slot));
+            markSlots[i] = new BattleGearSlot(art,"mark","刻印 " + (i+1),() => PickMark(slot),skin);
             slots.Children.Add(markSlots[i].Button);
         }
         panel.Children.Add(slots);
         for (int i=0; i<3; i++)
         {
-            markNotes[i] = BattleUI.Text("",12,BattleUI.Muted);
+            markNotes[i] = skin.Text("",12,skin.Muted);
             markNotes[i].Margin = new Thickness(3,5,3,0);
             panel.Children.Add(markNotes[i]);
         }
@@ -540,20 +612,24 @@ public sealed class BattleEditor : UserControl
     StackPanel EquipmentPage()
     {
         var panel = new StackPanel();
-        var slots = AdaptiveSlots(2);
-        suitSlot = new BattleGearSlot(art,"suit","套装",() => PickEquipment("suit"));
-        eyewearSlot = new BattleGearSlot(art,"cloth","目镜",() => PickEquipment("cloth"));
+        var slots = AdaptiveSlots(skin.Hud?3:2);
+        suitSlot = new BattleGearSlot(art,"suit","套装",() => PickEquipment("suit"),skin);
+        eyewearSlot = new BattleGearSlot(art,"cloth","目镜",() => PickEquipment("cloth"),skin);
         slots.Children.Add(suitSlot.Button);
         slots.Children.Add(eyewearSlot.Button);
         panel.Children.Add(slots);
-        var titleRow = BattleUI.Columns(75,-1);
-        titleRow.Margin = new Thickness(3,7,3,4);
-        BattleUI.Place(titleRow,BattleUI.Text("能力称号",13,BattleUI.Ink),0);
-        titleButton = BattleUI.Button("选择称号",() => PickEquipment("title"),false);
-        titleButton.HorizontalContentAlignment = HorizontalAlignment.Left;
+        if(skin.Hud) {
+            titleSlot=new BattleGearSlot(art,"title","能力称号",()=>PickEquipment("title"),skin);
+            titleButton=titleSlot.Button;slots.Children.Add(titleButton);
+        } else {
+            var titleRow = BattleUI.Columns(75,-1);
+            titleRow.Margin = new Thickness(3,7,3,4);
+            BattleUI.Place(titleRow,skin.Text("能力称号",13,skin.Ink),0);
+            titleButton = skin.Button("选择称号",() => PickEquipment("title"),false);
+            titleButton.HorizontalContentAlignment = HorizontalAlignment.Left;
+            BattleUI.Place(titleRow,titleButton,1);panel.Children.Add(titleRow);
+        }
         AutomationProperties.SetName(titleButton,"选择能力称号");
-        BattleUI.Place(titleRow,titleButton,1);
-        panel.Children.Add(titleRow);
         equipmentNotes.LineHeight=19;
         equipmentNotes.Margin=new Thickness(3,5,3,0);
         panel.Children.Add(equipmentNotes);
@@ -640,7 +716,8 @@ public sealed class BattleEditor : UserControl
         awaken.Visibility = found && pet.Advanced.Length == 6 ? Visibility.Visible : Visibility.Collapsed;
         awaken.IsChecked = build.Awaken;
         if (petLine!=null)
-            petLine.Set(found?pet.Name+"　#"+pet.Id+"　▾":"选择精灵",found?pet.Type:0,catalog,art);
+            petLine.Set("更换精灵",found?pet.Type:0,catalog,art);
+        if(petButton!=null)petButton.ToolTip=found?"更换"+pet.Name:"选择精灵";
         tabs.IsEnabled = found;
         setting = false;
         Changed();
@@ -675,19 +752,29 @@ public sealed class BattleEditor : UserControl
         if (setting || ev[5] == null) return;
         BattlePet pet;
         bool hasPet = catalog.Pets.TryGetValue(petId, out pet);
+        if(trainingSummary!=null) {
+            var form=nature.SelectedItem as BattleChoice;
+            string personality=form==null?"未选性格":form.Label;
+            int divider=personality.IndexOf('·');
+            if(divider>0)personality=personality.Substring(0,divider).Trim();
+            trainingSummary.Text="培养设置　Lv."+level.Text+" · "+personality;
+            AutomationProperties.SetName(training,trainingSummary.Text);
+        }
         for (int i=0; i<5; i++)
         {
             BattleSkill move;
             if (catalog.Moves.TryGetValue(moves[i], out move))
             {
                 skillLines[i].Set(move.Name,IconType(move),catalog,art);
-                skillNotes[i].Text = SkillLine(move);
+                skillNotes[i].Text=skin.Hud?"威力 "+move.Power+"  ·  PP "+move.Pp:SkillLine(move);
+                skillButtons[i].ToolTip=move.Name+"\n"+SkillLine(move);
             }
             else
             {
-                string label=i==4 && hasPet && pet.Fifth.Length==0?"无第五技能":"选择技能";
+                string label=i==4 && hasPet && pet.Fifth.Length==0?(skin.Hud?"未习得":"无第五技能"):"选择技能";
                 skillLines[i].Set(label,0,catalog,art);
                 skillNotes[i].Text = "";
+                skillButtons[i].ToolTip=label;
             }
             skillButtons[i].IsEnabled = hasPet && (i<4 || pet.Fifth.Length>0);
         }
@@ -727,34 +814,38 @@ public sealed class BattleEditor : UserControl
         {
             for (int i=0; i<6; i++) { final[i].Text="—"; bonus[i].Text="—"; race[i].Text=hasPet ? pet.Base[i].ToString() : "—"; }
             notice.Text=ex.Message;
-            notice.Foreground=Brushes.Firebrick;
+            notice.Foreground=skin.Hud?BattleHud.Warm:Brushes.Firebrick;
             notice.Visibility=Visibility.Visible;
             total.Text="";
         }
         if (BuildChanged != null) BuildChanged(this, EventArgs.Empty);
     }
 
-    int? Pick(string title, IEnumerable<BattleChoice> choices, int selected)
+    int? Pick(string title, IEnumerable<BattleChoice> choices, int selected,bool pets=false)
     {
-        var picker = new BattlePicker(Window.GetWindow(this), title, choices, selected);
+        var picker = new BattlePicker(Window.GetWindow(this), title, choices, selected,pets);
         picker.ShowDialog();
         return picker.Result;
     }
 
-    void ChangePet()
+    internal void ChangePet()
     {
         var options = catalog.Pets.Values.OrderBy(p=>p.Id).Select(p=>new BattleChoice {
             Id=p.Id, Label=p.Name, Info=catalog.TypeName(p.Type)+"系",
-            Art=art,ElementId=p.Type,ElementName=catalog.TypeName(p.Type)
+            Art=art,Portraits=PetOriginals,ElementId=p.Type,ElementName=catalog.TypeName(p.Type)
         });
-        int? choice = Pick("选择精灵",options,petId);
+        int? choice = Pick("选择精灵",options,petId,true);
         if (choice.HasValue && choice.Value != petId) SwitchPet(choice.Value);
     }
 
     void SwitchPet(int nextPet)
     {
         try { previousPets[petId]=CaptureDraft(); }
-        catch (FormatException error) { MessageBox.Show(Window.GetWindow(this),error.Message,"检查配装");return; }
+        catch (FormatException error) {
+            if(skin.Hud){notice.Text=error.Message;notice.Visibility=Visibility.Visible;notice.BringIntoView();}
+            else MessageBox.Show(Window.GetWindow(this),error.Message,"检查配装");
+            return;
+        }
         BattleDraft draft;
         previousPets.TryGetValue(nextPet,out draft);
         RestoreSide(nextPet,null,draft,true);
@@ -783,8 +874,9 @@ public sealed class BattleEditor : UserControl
             .Select(m => new BattleChoice { Id=m.Id,Label=m.Name,Info=MarkEntries(m)+"\n"+StatsLine(m.Stats),Mark=m }).ToList();
         BattleBuild draft=null;
         try {draft=ReadControls();} catch(FormatException) {}
-        var summary=new BattleMarkPanel(catalog,draft,marks,slot,mode,playerControlled,art);
-        var picker=new BattleInventoryPicker(Window.GetWindow(this),"刻印背包",art,"mark",options,marks[slot],summary,markFilter);
+        var owner=Window.GetWindow(this);
+        var summary=new BattleMarkPanel(catalog,draft,marks,slot,mode,playerControlled,art,skin.Hud,skin.UseCompactActions(owner));
+        var picker=new BattleInventoryPicker(owner,"刻印背包",art,"mark",options,marks[slot],summary,markFilter);
         picker.ShowDialog();
         markFilter=picker.FilterState;
         if(picker.Result.HasValue){marks[summary.Slot]=picker.Result.Value;Changed();}
@@ -822,8 +914,11 @@ public sealed class BattleEditor : UserControl
         catalog.Titles.TryGetValue(titleId,out title);
         suitSlot.SetItem(suit==null?0:suit.ArtId,suit==null?null:suit.Name,suit==null?null:suit.Description);
         eyewearSlot.SetItem(eye==null?0:eye.ArtId,eye==null?null:eye.Name,eye==null?null:eye.Description);
-        titleButton.Content=title==null?"选择称号":title.Name;
-        titleButton.ToolTip=title==null?null:title.Description;
+        if(titleSlot!=null)titleSlot.SetTitle(title);
+        else {
+            titleButton.Content=title==null?"选择称号":title.Name;
+            titleButton.ToolTip=title==null?null:title.Description;
+        }
         var items=new[]{suit,eye,title}.Where(x=>x!=null).ToArray();
         equipmentNotes.Text=string.Join("\n\n",items.Select(x=>x.Name+"\n"+
             (x==eye && suit!=null && suit.EyePart==eye.Id?"套装自带同款目镜，加成已计入套装。":EffectText(x))));
@@ -853,8 +948,7 @@ public sealed class BattleEditor : UserControl
         if (!catalog.CanWearEyewear(suit?id:suitId,eye?id:eyewearId))
         {
             string other=suit?catalog.Eyewear[eyewearId].Name:catalog.Suits[suitId].Name;
-            if (MessageBox.Show(Window.GetWindow(this),"装备「"+source[id].Name+"」会卸下「"+other+"」。",
-                "装备部位冲突",MessageBoxButton.OKCancel,MessageBoxImage.Question)!=MessageBoxResult.OK) return;
+            if(!skin.ConfirmSwap(Window.GetWindow(this),source[id].Name,other))return;
             if (suit) eyewearId=0; else suitId=0;
         }
         if (suit) suitId=id; else eyewearId=id;

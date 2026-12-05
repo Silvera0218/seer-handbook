@@ -39,6 +39,7 @@ public sealed class MarkFilterState
 
 public sealed class MarkFilterWindow : Window
 {
+    readonly BattleSetupSkin skin;
     readonly MarkFilterState draft;
     readonly Button[] owners=new Button[3], sorts=new Button[6];
 
@@ -51,29 +52,31 @@ public sealed class MarkFilterWindow : Window
     MarkFilterWindow(Window owner,MarkFilterState value)
     {
         Owner=owner;
-        HandbookTheme.Apply(this);
+        skin=BattleSetupSkin.From(owner);
+        skin.Apply(this);
         draft=(value??new MarkFilterState()).Copy();
         Title="刻印筛选";
         FontFamily=new FontFamily("Microsoft YaHei UI");
-        Background=BattleUI.Paper;
+        Background=skin.Canvas;
         Width=Math.Min(425,SystemParameters.WorkArea.Width);
         SizeToContent=SizeToContent.Height;
+        skin.FitOwner(this);
         ResizeMode=ResizeMode.NoResize;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var root=new StackPanel { Margin=new Thickness(17) };
         var group=new StackPanel();
         AddGroup(group,"刻印类型",owners,MarkFilterState.Owners,selected=>draft.Owner=selected);
         AddGroup(group,"刻印属性",sorts,MarkFilterState.Sorts,selected=>draft.Sort=selected);
-        root.Children.Add(BattleUI.Card(group));
+        root.Children.Add(skin.Card(group));
         var footer=new DockPanel { Margin=new Thickness(0,12,0,0) };
-        var reset=BattleUI.Button("默认",()=>{draft.Owner=draft.Sort=0; Paint();},false);
+        var reset=skin.Button("默认",()=>{draft.Owner=draft.Sort=0; Paint();},false);
         DockPanel.SetDock(reset,Dock.Left);
         footer.Children.Add(reset);
         var actions=new StackPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right };
-        var cancel=BattleUI.Button("取消",Close,false);
+        var cancel=skin.Button("取消",Close,false);
         cancel.Margin=new Thickness(0,0,6,0);
         actions.Children.Add(cancel);
-        var confirm=BattleUI.Button("确定",()=>DialogResult=true,true);
+        var confirm=skin.Button("确定",()=>DialogResult=true,true);
         confirm.IsDefault=true;
         actions.Children.Add(confirm);
         footer.Children.Add(actions);
@@ -85,7 +88,7 @@ public sealed class MarkFilterWindow : Window
 
     void AddGroup(Panel parent,string heading,Button[] controls,string[] labels,Action<int> set)
     {
-        var title=BattleUI.Text(heading,14,BattleUI.Ink);
+        var title=skin.Text(heading,14,skin.Ink);
         title.FontWeight=FontWeights.SemiBold;
         title.Margin=new Thickness(2,3,0,4);
         parent.Children.Add(title);
@@ -93,7 +96,7 @@ public sealed class MarkFilterWindow : Window
         for(int i=0;i<labels.Length;i++)
         {
             int choice=i;
-            var button=BattleUI.Button(labels[i],()=>{set(choice);Paint();},false);
+            var button=skin.Button(labels[i],()=>{set(choice);Paint();},false);
             button.Margin=new Thickness(2);
             AutomationProperties.SetName(button,heading+" "+labels[i]);
             if(heading=="刻印属性" && i==3)button.ToolTip="按防御与特防加成之和排序";
@@ -108,7 +111,7 @@ public sealed class MarkFilterWindow : Window
         foreach(var controls in new[]{owners,sorts})
         {
             int index=controls==owners?draft.Owner:draft.Sort;
-            for(int i=0;i<controls.Length;i++) Select(controls[i],i==index);
+            for(int i=0;i<controls.Length;i++) skin.Select(controls[i],i==index);
         }
     }
 
