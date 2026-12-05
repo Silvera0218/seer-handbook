@@ -49,10 +49,10 @@ public sealed class EquipmentView {
     }
 
     static readonly Brush TextInk = Handbook.TextColor;
-    static readonly Brush SubtleInk = ColorBrush("#63636B");
+    static readonly Brush SubtleInk = BattleHud.Muted;
     static readonly Brush Accent = Handbook.Accent;
     static readonly Brush Rule = Handbook.Divider;
-    static readonly Brush Tinted = ColorBrush("#E8F2FF");
+    static readonly Brush Tinted = BattleHud.Selected;
     static readonly Brush Paper = Handbook.Canvas;
     static readonly string[] StatNames = { "攻击", "防御", "特攻", "特防", "速度", "体力" };
     readonly Func<string, string> read;
@@ -109,12 +109,6 @@ public sealed class EquipmentView {
             var m=data.Marks[e.Id];
             return options.Score(m.Max)+options.Score(m.Hidden);
         });
-    }
-
-    static Brush ColorBrush(string hex) {
-        var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
-        brush.Freeze();
-        return brush;
     }
 
     static TextBlock Text(string value, double size, Brush ink, bool bold = false) {

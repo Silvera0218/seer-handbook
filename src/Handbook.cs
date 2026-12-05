@@ -127,7 +127,7 @@ public sealed partial class Handbook {
         var intro=Label("精灵资料取自《火火手册》和 SeerAPI 游戏配置。立绘、皮肤与装备美术来自赛尔号游戏资源。",14);
         intro.Foreground=Muted;intro.LineHeight=22;intro.Margin=new Thickness(0,7,0,16);panel.Children.Add(intro);
         var credits=Label(Read("credits.txt"),14);credits.LineHeight=23;
-        panel.Children.Add(new Border{Background=Brushes.White,CornerRadius=new CornerRadius(14),Padding=new Thickness(16),Child=credits});
+        panel.Children.Add(credits);
         var modal=new Window{Owner=window,Title="来源与鸣谢",Width=Math.Min(490,SystemParameters.WorkArea.Width),
             Height=Math.Min(600,SystemParameters.WorkArea.Height),WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Foreground=Ink,FontFamily=window.FontFamily,Background=Canvas};
@@ -329,9 +329,10 @@ public sealed partial class Handbook {
         return new TextBlock{Text=value,TextWrapping=TextWrapping.Wrap,FontSize=size,
             FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,Foreground=Ink};
     }
-    internal static readonly Brush TextColor=BrushOf("#1C1C1E"), Accent=BrushOf("#0064D2"),
-        Divider=BrushOf("#DADAE2"), Canvas=BrushOf("#F2F2F7");
-    static readonly Brush Ink=TextColor, Muted=BrushOf("#63636B"), Pale=BrushOf("#E8E8EF");
+    internal static readonly Brush TextColor=BrushOf("#182B39"), Accent=BrushOf("#206488"),
+        Divider=BrushOf("#D6DFE1"), Canvas=BrushOf("#FAFBFA");
+    internal static readonly Brush Muted=BrushOf("#526678");
+    static readonly Brush Ink=TextColor, Pale=BrushOf("#E6EDEF");
     static Brush BrushOf(string value) {var b=(SolidColorBrush)new BrushConverter().ConvertFromString(value);b.Freeze();return b;}
     [STAThread] public static void Main() {
         ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;

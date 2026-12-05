@@ -82,8 +82,9 @@ public sealed partial class BattleWindow
         right=new BattleEditor(db,b,true,art){ReadPetBuild=readPetBuild,PetOriginals=originals};
         left.RestoreSide(a,build,lastLeft,false);right.RestoreSide(b,null,lastRight,false);
         left.SetMode(Mode);right.SetMode(Mode,Mode==BattleMode.PvP);
-        matchup=new BattleMatchup(art,originals);attackSides=matchup.Sides;matchup.Selected+=SelectAttack;
-        stage=new BattleStage(art,originals);setup=new BattleSetupView(left,right);play=new BattlePlayPanel(db,art);
+        stage=new BattleStage(art,originals);
+        matchup=new BattleMatchup(art,originals,stage);attackSides=matchup.Sides;matchup.Selected+=SelectAttack;
+        setup=new BattleSetupView(left,right);play=new BattlePlayPanel(db,art);
         var root=new Grid();
         root.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
         root.RowDefinitions.Add(arenaHeight);
@@ -91,16 +92,16 @@ public sealed partial class BattleWindow
         root.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
         root.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
         Content=root;
-        var header=new DockPanel {Margin=new Thickness(12,6,12,6)};
+        var header=new DockPanel();
         var back=BattleHud.Button("‹",Close,false);back.MinWidth=36;back.Padding=new Thickness(5,0,5,2);back.FontSize=22;
-        back.Background=Brushes.Transparent;back.BorderThickness=new Thickness(0);back.ToolTip="返回图鉴";
+        back.Foreground=BattleHud.OnLake;back.Background=Brushes.Transparent;back.BorderThickness=new Thickness(0);back.ToolTip="返回图鉴";
         AutomationProperties.SetName(back,"返回图鉴");DockPanel.SetDock(back,Dock.Left);header.Children.Add(back);
-        var rules=BattleHud.Button("规则",ShowRules,false);rules.Foreground=BattleHud.Accent;rules.Background=Brushes.Transparent;rules.BorderThickness=new Thickness(0);
+        var rules=BattleHud.Button("规则",ShowRules,false);rules.Foreground=BattleHud.OnLake;rules.Background=Brushes.Transparent;rules.BorderThickness=new Thickness(0);
         DockPanel.SetDock(rules,Dock.Right);header.Children.Add(rules);
-        mode.Background=Brushes.Transparent;mode.BorderThickness=new Thickness(0);mode.MinWidth=98;mode.VerticalContentAlignment=VerticalAlignment.Center;DockPanel.SetDock(mode,Dock.Right);header.Children.Add(mode);
-        var title=headerTitle=BattleHud.Text("对战模拟",21,BattleHud.Ink);title.FontWeight=FontWeights.SemiBold;
+        mode.Foreground=BattleHud.OnLake;mode.Background=Brushes.Transparent;mode.BorderThickness=new Thickness(0);mode.MinWidth=98;mode.VerticalContentAlignment=VerticalAlignment.Center;DockPanel.SetDock(mode,Dock.Right);header.Children.Add(mode);
+        var title=headerTitle=BattleHud.Text("对战模拟",19,BattleHud.OnLake);title.FontWeight=FontWeights.Medium;
         title.VerticalAlignment=VerticalAlignment.Center;title.Margin=new Thickness(4,0,0,0);header.Children.Add(title);
-        root.Children.Add(header);Grid.SetRow(stage,1);root.Children.Add(stage);
+        root.Children.Add(new Border {Background=BattleHud.Lake,Padding=new Thickness(12,6,12,6),Child=header});Grid.SetRow(stage,1);root.Children.Add(stage);
         AddPage("对阵配置",setup,false);AddPage("伤害试算",ForecastPage(),true);AddPage("回合对战",play,true);
         pages.SelectedIndex=0;Grid.SetRow(pages,2);root.Children.Add(pages);
 
@@ -110,6 +111,9 @@ public sealed partial class BattleWindow
         calculate=BattleHud.Button("试算伤害",()=>{pages.SelectedIndex=1;},false);
         enter=BattleHud.Button("开始对战",()=>{pages.SelectedIndex=2;},true);
         auto=BattleHud.Button("自动推演",Run,false);
+        foreach(var secondary in new[]{settings,calculate,auto}){
+            secondary.Background=Brushes.Transparent;secondary.Foreground=BattleHud.Accent;
+        }
         foreach(var item in new[]{settings,calculate,enter,auto}){
             item.Margin=new Thickness(3,0,0,0);item.MinHeight=37;actions.Children.Add(item);
         }
@@ -118,7 +122,7 @@ public sealed partial class BattleWindow
         footLine=new Border {Child=footer,BorderBrush=BattleHud.Line,BorderThickness=new Thickness(0,1,0,0)};
         Grid.SetRow(footLine,3);root.Children.Add(footLine);
         BuildPhoneNavigation();
-        Grid.SetRow(phoneNav,4);root.Children.Add(phoneNav);
+        var bottom=new Border {Background=BattleHud.Indigo,Child=phoneNav};Grid.SetRow(bottom,4);root.Children.Add(bottom);
 
         left.BuildChanged+=(s,e)=>Refresh();right.BuildChanged+=(s,e)=>Refresh();
         leftSkill.SelectionChanged+=(s,e)=>Refresh();rightSkill.SelectionChanged+=(s,e)=>Refresh();
@@ -161,7 +165,7 @@ public sealed partial class BattleWindow
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Focusable=false};
             ScrollViewer.SetPanningMode(viewer,PanningMode.VerticalOnly);body=viewer;
         }
-        body.Margin=new Thickness(12,label=="伤害试算"?0:8,12,0);
+        body.Margin=label=="伤害试算"?new Thickness(0):new Thickness(12,8,12,0);
         pages.Items.Add(new TabItem {Header=label,Content=body});
     }
     void PageControls()
@@ -173,9 +177,8 @@ public sealed partial class BattleWindow
         bool underway=play.Session!=null && play.Session.Current.Round>0;
         enter.Content=underway?"返回对战":"开始对战";
         auto.Content=underway?"从头自动推演":"自动推演";
-        bool narrow=(ActualWidth>0?ActualWidth:Width)<690;
-        footLine.Visibility=narrow && p==1 && string.IsNullOrEmpty(problem.Text)?Visibility.Collapsed:Visibility.Visible;
-        if(narrow && p==1)enter.Visibility=Visibility.Collapsed;
+        footLine.Visibility=p==1 && string.IsNullOrEmpty(problem.Text)?Visibility.Collapsed:Visibility.Visible;
+        if(p==1)enter.Visibility=Visibility.Collapsed;
     }
     void ResizeScene()
     {
@@ -216,10 +219,10 @@ public sealed partial class BattleWindow
     }
     void RenderStage()
     {
-        if(ally==null || enemy==null){stage.Visibility=Visibility.Hidden;return;}
-        if(pages.SelectedIndex==1){stage.Visibility=Visibility.Collapsed;matchup.Render(ally,enemy,forecastOpponent);return;}
-        stage.Visibility=Visibility.Visible;
+        if(ally==null || enemy==null){stage.Visibility=Visibility.Hidden;matchup.Render(null,null,false);return;}
         int p=pages.SelectedIndex,ahp=ally.Stats[5],bhp=enemy.Stats[5],ashield=ally.Gear.Shield,bshield=enemy.Gear.Shield,abar=0,bbar=0;
+        stage.Visibility=p==1?Visibility.Collapsed:Visibility.Visible;
+        if(p==1)matchup.Render(ally,enemy,forecastOpponent);
         string label="对阵",value="VS";bool opponent=setup.OpponentSelected;
         if(p==2 && play.Frame!=null) {
             var f=play.Frame;label=f.Round==0?"开局":"回合";value=f.Round.ToString("00");

@@ -28,13 +28,13 @@ internal static class BattleSetupLayout
         return row;
     }
 
-    internal static Grid Socket(string kind,double size,UIElement content)
+    internal static Border EmptySocket(UIElement empty,double size,Brush stroke)
     {
-        var frame=new Grid {Width=size,Height=size,HorizontalAlignment=HorizontalAlignment.Center};
-        frame.Children.Add(new Border {Margin=new Thickness(1),Background=BattleHud.Canvas,
-            BorderBrush=BattleHud.Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(kind=="mark"?size/2:6)});
-        frame.Children.Add(content);
-        return frame;
+        var ring=new Border {Width=size,Height=size,BorderBrush=stroke,BorderThickness=new Thickness(1),
+            CornerRadius=new CornerRadius(size/2),IsHitTestVisible=false,
+            HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        ring.SetBinding(UIElement.VisibilityProperty,new Binding("Visibility"){Source=empty});
+        return ring;
     }
 
     internal static void PetCandidates(ListBox list)
@@ -114,8 +114,8 @@ internal static class BattleSetupLayout
             grid.ColumnDefinitions[2].Width=new GridLength(wide?235:0);
             Grid.SetColumn(aside,wide?2:0);Grid.SetRow(aside,wide?0:1);
             stats.Visibility=wide?Visibility.Visible:Visibility.Collapsed;
-            aside.BorderThickness=wide?new Thickness(1,0,0,0):new Thickness(0,1,0,0);
-            aside.Padding=wide?new Thickness(15,0,0,0):new Thickness(0,5,0,0);
+            aside.BorderThickness=wide?new Thickness(1,0,0,0):new Thickness(0);
+            aside.Padding=wide?new Thickness(15,0,0,0):new Thickness(0);
             aside.Margin=new Thickness(0,wide?0:8,0,0);
         };
         arrange(false);
@@ -123,17 +123,23 @@ internal static class BattleSetupLayout
         return grid;
     }
 
-    // The fifth move has a distinct full-width slot, including on a phone.
     internal static Grid Skills(Button[] slots)
     {
         var layout=BattleUI.Columns(-1,-1);
-        for(int row=0;row<3;row++)layout.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
-        for(int i=0;i<4;i++) {
-            slots[i].MinHeight=61;
-            Grid.SetRow(slots[i],i/2);BattleUI.Place(layout,slots[i],i%2);
+        foreach(var slot in slots) {
+            layout.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
+            slot.MinHeight=44;layout.Children.Add(slot);
         }
-        Grid.SetColumnSpan(slots[4],2);Grid.SetRow(slots[4],2);slots[4].MinHeight=55;
-        BattleUI.Place(layout,slots[4],0);
+        Action<bool> arrange=wide=>{
+            for(int i=0;i<slots.Length;i++) {
+                bool pair=wide && i<4;
+                Grid.SetRow(slots[i],wide?i/2:i);Grid.SetColumn(slots[i],pair?i%2:0);
+                Grid.SetColumnSpan(slots[i],pair?1:2);
+                slots[i].Margin=new Thickness(pair && i%2==1?14:0,0,pair && i%2==0?14:0,0);
+            }
+        };
+        arrange(false);
+        layout.SizeChanged+=(s,e)=>{if(e.WidthChanged)arrange(e.NewSize.Width>=590);};
         return layout;
     }
 }

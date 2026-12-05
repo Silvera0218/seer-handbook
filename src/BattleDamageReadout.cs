@@ -7,11 +7,9 @@ using System.Windows.Media;
 
 internal static class BattleDamageReadout
 {
-    static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(26, 32, 39));
-    static readonly Brush Secondary = new SolidColorBrush(Color.FromRgb(83, 95, 107));
-    static readonly Brush Track = new SolidColorBrush(Color.FromRgb(222, 229, 234));
-    static readonly Brush Minimum = new SolidColorBrush(Color.FromRgb(44, 105, 144));
-    static readonly Brush Variation = new SolidColorBrush(Color.FromRgb(139, 181, 206));
+    static readonly Brush Ink=BattleHud.OnLake, Secondary=BattleHud.OnLakeMuted;
+    static readonly Brush Minimum=BattleHud.Ice, Track=BattleHud.LakeRule;
+    static readonly Brush Variation=new SolidColorBrush(Color.FromRgb(109,166,192));
 
     // For a guaranteed critical hit, the caller supplies the critical red-damage range.
     internal static void Add(StackPanel pane, string moveName, bool isAttack, bool guaranteedCrit,
@@ -22,15 +20,15 @@ internal static class BattleDamageReadout
         int hp = Math.Max(0, currentHp);
         string caption = !isAttack ? "属性技能 · 直接红伤" : guaranteedCrit ? "必定致命伤害" : "普通命中伤害";
         if (isAttack && shield > 0) caption += " · 原始红伤";
-        var result = new StackPanel {Margin = new Thickness(0, 3, 0, 10)};
+        var result = new StackPanel {Margin = new Thickness(0, 5, 0, 4)};
         pane.Children.Add(result);
         var label = Text(string.IsNullOrWhiteSpace(moveName) ? caption : moveName + " · " + caption, 13, Secondary);
-        label.FontWeight = FontWeights.SemiBold;
+        label.FontWeight = FontWeights.Normal;
         result.Children.Add(label);
 
         var value = Text(Range(lower, upper, " – "), 54, Ink);
         value.Name = "DamageRange";
-        value.FontWeight = FontWeights.SemiBold;
+        value.FontWeight = FontWeights.Medium;
         value.TextWrapping = TextWrapping.NoWrap;
         var units = Text("点", 17, Secondary);
         units.VerticalAlignment = VerticalAlignment.Bottom;
@@ -38,7 +36,7 @@ internal static class BattleDamageReadout
         var numberLine = new StackPanel {Orientation = Orientation.Horizontal};
         numberLine.Children.Add(value);
         numberLine.Children.Add(units);
-        result.Children.Add(new Viewbox {Child = numberLine, HorizontalAlignment = HorizontalAlignment.Left,
+        result.Children.Add(new Viewbox {Child = numberLine, HorizontalAlignment = HorizontalAlignment.Center,
             Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly});
         AutomationProperties.SetName(value, (string.IsNullOrWhiteSpace(moveName) ? "" : moveName + "，") + caption + "，" + value.Text + " 点");
 
@@ -70,14 +68,14 @@ internal static class BattleDamageReadout
 
     static TextBlock Text(string value, double size, Brush color)
     {
-        return new TextBlock {Text = value, FontSize = size, Foreground = color, TextWrapping = TextWrapping.Wrap};
+        return new TextBlock {Text=value, FontSize=size, Foreground=color, TextAlignment=TextAlignment.Center, TextWrapping=TextWrapping.Wrap};
     }
 
     static Grid ShareLine(double minimum, double maximum)
     {
         double start = Math.Min(1, minimum), end = Math.Min(1, maximum);
-        var line = new Grid {Height = 3, Margin = new Thickness(0, 7, 0, 9), Background = Track,
-            ToolTip = "整条横线表示目标当前体力，深色段为最低伤害，浅色段为浮动范围。"};
+        var line = new Grid {Height=3,MaxWidth=232,Margin=new Thickness(8,8,8,8),Background=Track,
+            ToolTip = "整条横线表示目标当前体力，亮色段为最低伤害，紧接的一段为浮动范围。"};
         line.ColumnDefinitions.Add(new ColumnDefinition {Width = new GridLength(start, GridUnitType.Star)});
         line.ColumnDefinitions.Add(new ColumnDefinition {Width = new GridLength(end - start, GridUnitType.Star)});
         line.ColumnDefinitions.Add(new ColumnDefinition {Width = new GridLength(1 - end, GridUnitType.Star)});

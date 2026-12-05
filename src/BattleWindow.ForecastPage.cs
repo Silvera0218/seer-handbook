@@ -9,11 +9,14 @@ public sealed partial class BattleWindow
 {
     FrameworkElement ForecastPage()
     {
-        var content=new StackPanel {MaxWidth=1000,Margin=new Thickness(6,1,6,6)};
-        content.Children.Add(matchup);
-        damageColumns.Margin=new Thickness(0,8,0,8);
+        var content=new StackPanel();
+        var lead=new StackPanel {MaxWidth=980,Margin=new Thickness(18,0,18,0)};
+        lead.Children.Add(matchup);
+        damageColumns.Margin=new Thickness(0,5,0,10);
         BattleUI.Place(damageColumns,leftResult,0);BattleUI.Place(damageColumns,rightResult,2);
-        content.Children.Add(damageColumns);
+        lead.Children.Add(damageColumns);
+        content.Children.Add(new Border {Background=BattleHud.Ocean,Child=lead});
+        var body=new StackPanel {MaxWidth=980,Margin=new Thickness(20,9,20,9)};
         moveButton=ActionRow("出招技能",out moveSummary,out currentMoveIcon,()=>{
             BattleForecastSheet.PickMove(this,forecastOpponent?rightSkill:leftSkill,forecastOpponent?"对方":"我方",Refresh);
         });
@@ -21,10 +24,10 @@ public sealed partial class BattleWindow
         conditionButton=ActionRow("试算条件",out conditionSummary,out unused,()=>{
             BattleForecastSheet.ShowConditions(this,forecastOpponent?rightForecast:leftForecast,Refresh);
         });
-        content.Children.Add(moveButton);content.Children.Add(conditionButton);
-        detailColumns.Margin=new Thickness(0,13,0,3);
+        body.Children.Add(moveButton);body.Children.Add(conditionButton);
+        detailColumns.Margin=new Thickness(0,12,0,3);
         BattleUI.Place(detailColumns,leftDetails,0);BattleUI.Place(detailColumns,rightDetails,2);
-        content.Children.Add(detailColumns);
+        body.Children.Add(detailColumns);content.Children.Add(body);
         content.SizeChanged+=(s,e)=>ArrangeResults();
         return content;
     }
@@ -34,15 +37,15 @@ public sealed partial class BattleWindow
         button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
         button.Background=Brushes.Transparent;button.BorderThickness=new Thickness(0);button.Padding=new Thickness(0);
         var row=new DockPanel {LastChildFill=true,Margin=new Thickness(0,3,0,3)};
-        var caption=BattleHud.Text(label,15,BattleHud.Ink);caption.VerticalAlignment=VerticalAlignment.Center;
+        var caption=BattleHud.Text(label,15,BattleHud.Ink);caption.FontWeight=FontWeights.Normal;caption.VerticalAlignment=VerticalAlignment.Center;
         DockPanel.SetDock(caption,Dock.Left);row.Children.Add(caption);
-        var arrow=BattleHud.Text("›",22,BattleHud.Muted);arrow.Margin=new Thickness(8,-2,2,0);
+        var arrow=BattleHud.Text("›",20,BattleHud.Muted);arrow.Margin=new Thickness(9,-2,2,0);
         arrow.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(arrow,Dock.Right);row.Children.Add(arrow);
         var choice=new StackPanel {Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Right};
         icon=new Image {Width=20,Height=20,Visibility=Visibility.Collapsed,Margin=new Thickness(0,0,5,0)};
-        value=BattleHud.Text("",14,BattleHud.Muted);value.TextTrimming=TextTrimming.CharacterEllipsis;value.TextWrapping=TextWrapping.NoWrap;
+        value=BattleHud.Text("",14,BattleHud.Accent);value.TextTrimming=TextTrimming.CharacterEllipsis;value.TextWrapping=TextWrapping.NoWrap;
         value.MaxWidth=350;choice.Children.Add(icon);choice.Children.Add(value);row.Children.Add(choice);
-        button.Content=new Border {Child=row,MinHeight=48,BorderThickness=new Thickness(0,1,0,0),BorderBrush=BattleHud.Line};
+        button.Content=new Border {Child=row,MinHeight=48,BorderThickness=new Thickness(0,0,0,.7),BorderBrush=BattleHud.Line};
         AutomationProperties.SetName(button,label);return button;
     }
     void UpdateForecastActions()
@@ -85,7 +88,7 @@ public sealed partial class BattleWindow
     };
     void BuildPhoneNavigation()
     {
-        phoneNav.Background=BattleHud.Panel;
+        phoneNav.Background=Brushes.Transparent;phoneNav.MaxWidth=690;
         for(int i=0;i<navigationLabels.Length;i++){
             int index=i;
             var b=BattleHud.Button("",()=>pages.SelectedIndex=index,false);
@@ -101,14 +104,19 @@ public sealed partial class BattleWindow
     void LayoutNavigation(double width)
     {
         bool narrow=width<690;
-        var template=(ControlTemplate)BattleHud.Resource(narrow?"HudPageContent":"HudTabs");
+        var template=(ControlTemplate)BattleHud.Resource("HudPageContent");
         if(pages.Template!=template)pages.Template=template;
-        phoneNav.Visibility=narrow?Visibility.Visible:Visibility.Collapsed;
-        int active=Math.Max(0,pages.SelectedIndex);headerTitle.Text=narrow?navigationLabels[active]:"对战模拟";
-        if(narrow)for(int i=0;i<navButtons.Length;i++){
+        int active=Math.Max(0,pages.SelectedIndex);headerTitle.Text=navigationLabels[active];
+        for(int i=0;i<navButtons.Length;i++){
             var group=(StackPanel)navButtons[i].Content;
-            var ink=i==active?BattleHud.Accent:BattleHud.Muted;
-            ((Path)group.Children[0]).Stroke=ink;((TextBlock)group.Children[1]).Foreground=ink;
+            group.Orientation=narrow?Orientation.Vertical:Orientation.Horizontal;
+            var ink=i==active?BattleHud.OnLake:BattleHud.OnLakeMuted;
+            var icon=(Path)group.Children[0];
+            icon.Stroke=ink;icon.StrokeThickness=i==active?2.2:1.6;
+            icon.Fill=i==2 && i==active?ink:Brushes.Transparent;
+            ((TextBlock)group.Children[1]).Foreground=ink;
+            group.Opacity=i==active?1:.83;
+            ((TextBlock)group.Children[1]).Margin=narrow?new Thickness(0,3,0,0):new Thickness(7,0,0,0);
             ((TextBlock)group.Children[1]).FontWeight=i==active?FontWeights.SemiBold:FontWeights.Normal;
         }
         PageControls();

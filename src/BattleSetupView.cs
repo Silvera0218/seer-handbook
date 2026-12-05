@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Markup;
 using System.Windows.Media;
 
 // The handbook and the battle scene share the same loadout editor and pickers.
@@ -54,6 +56,56 @@ internal sealed class BattleSetupSkin
         return button;
     }
 
+    static readonly ControlTemplate flatButton=(ControlTemplate)XamlReader.Parse(@"
+      <ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'>
+        <Grid Background='Transparent'>
+          <ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}'
+            VerticalAlignment='{TemplateBinding VerticalContentAlignment}' RecognizesAccessKey='True'/>
+          <Border Name='Cue' Width='19' Height='2' VerticalAlignment='Bottom' IsHitTestVisible='False'
+            HorizontalAlignment='Center' Background='{TemplateBinding BorderBrush}'/>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Cue' Property='Background' Value='{Binding Foreground,RelativeSource={RelativeSource TemplatedParent}}'/></Trigger>
+          <Trigger Property='IsMouseOver' Value='True'><Setter Property='Cursor' Value='Hand'/></Trigger>
+          <Trigger Property='IsPressed' Value='True'><Setter Property='Opacity' Value='.68'/></Trigger>
+          <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.60'/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>");
+
+    internal static void Flat(Button button)
+    {
+        button.Template=flatButton;button.Background=Brushes.Transparent;
+        button.BorderBrush=Brushes.Transparent;button.BorderThickness=new Thickness(0);
+    }
+
+    internal static void Gallery(ListBox list,bool selectionMark)
+    {
+        list.Background=Brushes.Transparent;list.BorderThickness=new Thickness(0);
+        var style=new Style(typeof(ListBoxItem));
+        style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty,HorizontalAlignment.Stretch));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty,Brushes.Transparent));
+        style.Setters.Add(new Setter(Control.TemplateProperty,galleryItem));
+        if(selectionMark) {
+            var selected=new Trigger {Property=ListBoxItem.IsSelectedProperty,Value=true};
+            selected.Setters.Add(new Setter(Control.BorderBrushProperty,
+                new Binding("Foreground"){RelativeSource=new RelativeSource(RelativeSourceMode.Self)}));
+            style.Triggers.Add(selected);
+        }
+        list.ItemContainerStyle=style;
+    }
+
+    static readonly ControlTemplate galleryItem=(ControlTemplate)XamlReader.Parse(@"
+      <ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ListBoxItem'>
+        <Grid Background='Transparent'>
+          <ContentPresenter Margin='4,4' HorizontalAlignment='Stretch' VerticalAlignment='Center'/>
+          <Border Name='Cue' Width='16' Height='2' Background='{TemplateBinding BorderBrush}'
+            HorizontalAlignment='Center' VerticalAlignment='Bottom' IsHitTestVisible='False'/>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsKeyboardFocusWithin' Value='True'><Setter TargetName='Cue' Property='Background' Value='{Binding Foreground,RelativeSource={RelativeSource TemplatedParent}}'/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>");
+
     internal FrameworkElement Field(string value,FrameworkElement control)
     {
         if(!Hud)return BattleUI.Field(value,control);
@@ -75,18 +127,15 @@ internal sealed class BattleSetupSkin
 
     internal Border Card(UIElement content)
     {
-        if(!Hud)return BattleUI.Card(content);
         return new Border {Child=content,Background=Brushes.Transparent,BorderBrush=Line,
             BorderThickness=new Thickness(0,1,0,0),Padding=new Thickness(3,11,3,6)};
     }
 
     internal void Select(Button button,bool selected)
     {
-        if(!Hud) {MarkFilterWindow.Select(button,selected);return;}
-        button.Background=Brushes.Transparent;
-        button.Foreground=selected?Accent:Ink;
-        button.BorderBrush=selected?Accent:Line;
-        button.BorderThickness=new Thickness(0,0,0,selected?2:1);
+        Flat(button);
+        button.Foreground=selected?Accent:Muted;
+        button.BorderBrush=selected?Accent:Brushes.Transparent;
         button.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;
     }
 
@@ -133,6 +182,7 @@ internal sealed class BattleSetupView : DockPanel
             bool opponent=i==1;
             string side=opponent?"对方":"我方";
             var button=BattleHud.Button(side,()=>SelectSide(opponent),false);
+            BattleSetupSkin.Flat(button);
             button.MinWidth=61;button.MinHeight=38;button.Padding=new Thickness(8,3,8,4);
             button.Margin=new Thickness(0,0,8,0);button.ToolTip="编辑"+side+"配装";
             sides[i]=button;switcher.Children.Add(button);
@@ -174,7 +224,6 @@ internal sealed class BattleSetupView : DockPanel
             string name=editors[i].PetName;
             var accent=i==0?BattleHud.Accent:BattleHud.Warm;
             sides[i].Background=Brushes.Transparent;
-            sides[i].BorderThickness=new Thickness(0,0,0,2);
             sides[i].BorderBrush=selected?accent:Brushes.Transparent;
             sides[i].Foreground=selected?accent:BattleHud.Muted;
             sides[i].FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;

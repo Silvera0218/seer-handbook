@@ -49,13 +49,14 @@ internal sealed class BattleMarkPanel : StackPanel
             var number=numbers[i]=skin.Text("",10,skin.Muted);
             number.TextAlignment=TextAlignment.Center;
             content.Children.Add(number);
-            var imageBox=new Grid { Height=32 };
-            var icon=icons[i]=new BattleIcon(art,"mark",32);
+            var imageBox=new Grid { Height=41 };
+            var icon=icons[i]=new BattleIcon(art,"mark",38);
             var plus=pluses[i]=skin.Text("+",21,skin.Accent);
             plus.TextAlignment=TextAlignment.Center;
+            imageBox.Children.Add(BattleSetupLayout.EmptySocket(plus,33,skin.Line));
             imageBox.Children.Add(plus);
             imageBox.Children.Add(icon);
-            content.Children.Add(skin.Hud?BattleSetupLayout.Socket("mark",38,imageBox):imageBox);
+            content.Children.Add(imageBox);
             var text=names[i]=skin.Text("",11,skin.Ink);
             text.TextWrapping=TextWrapping.NoWrap;
             text.TextTrimming=TextTrimming.CharacterEllipsis;
@@ -72,7 +73,9 @@ internal sealed class BattleMarkPanel : StackPanel
         Children.Add(caption);
         if(skin.Hud || compactControls) {
             compactSummary=skin.Button("",()=>{expanded=!expanded;ShowSummary();},false);
+            BattleSetupSkin.Flat(compactSummary);
             compactSummary.HorizontalContentAlignment=HorizontalAlignment.Left;
+            compactSummary.Foreground=skin.Muted;compactSummary.Padding=new Thickness(0,2,0,2);
             compactSummary.Visibility=Visibility.Collapsed;
             Children.Add(compactSummary);
         }

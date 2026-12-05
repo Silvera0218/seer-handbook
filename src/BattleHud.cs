@@ -11,7 +11,8 @@ internal static class BattleHud
     internal static readonly Brush Canvas = Brush("HudCanvas"), Panel = Brush("HudPanel"),
         Surface = Brush("HudSurface"), Line = Brush("HudLine"), Ink = Brush("HudInk"),
         Muted = Brush("HudMuted"), Accent = Brush("HudAccent"), Warm = Brush("HudWarm"),
-        Selected = Brush("HudSelected");
+        Selected = Brush("HudSelected"), Lake=Brush("Lake"), Indigo=Brush("DeepIndigo"), Ocean=Brush("LakeToIndigo"),
+        OnLake=Brush("OnLake"), OnLakeMuted=Brush("OnLakeMuted"), Ice=Brush("OnLakeCool"), Sand=Brush("OnLakeWarm"), LakeRule=Brush("LakeRule");
 
     static ResourceDictionary ReadTheme()
     {
@@ -27,6 +28,7 @@ internal static class BattleHud
     internal static void Apply(Window window)
     {
         if(!window.Resources.MergedDictionaries.Contains(theme)) window.Resources.MergedDictionaries.Add(theme);
+        window.Language=XmlLanguage.GetLanguage("zh-CN");
         window.Background=Canvas;
         window.Foreground=Ink;
     }

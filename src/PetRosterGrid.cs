@@ -4,7 +4,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -23,41 +22,8 @@ public sealed partial class Handbook
             directoryTemplate = results.ItemTemplate;
             directoryItemStyle = results.ItemContainerStyle;
             rosterPanel = new ItemsPanelTemplate(new FrameworkElementFactory(typeof(PetRosterPanel)));
-            rosterTemplate = (DataTemplate)XamlReader.Parse(
-                @"<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                    <StackPanel Margin='2,3' VerticalAlignment='Center'>
-                        <Border Height='52' CornerRadius='8' Background='#F3F4F8' Margin='1,0,1,3'>
-                            <Image Style='{DynamicResource ThumbnailStyle}' Stretch='Uniform'
-                                   RenderOptions.BitmapScalingMode='HighQuality'/>
-                        </Border>
-                        <TextBlock Text='{Binding Title}' TextAlignment='Center' FontSize='12' FontWeight='SemiBold'
-                                   TextTrimming='CharacterEllipsis' TextWrapping='NoWrap'/>
-                    </StackPanel>
-                </DataTemplate>");
-            rosterItemStyle = (Style)XamlReader.Parse(
-                @"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ListBoxItem'>
-                    <Setter Property='Margin' Value='2,2'/>
-                    <Setter Property='HorizontalContentAlignment' Value='Stretch'/>
-                    <Setter Property='VerticalContentAlignment' Value='Center'/>
-                    <Setter Property='Foreground' Value='#1C1C1E'/>
-                    <Setter Property='AutomationProperties.Name' Value='{Binding Title}'/>
-                    <Setter Property='ToolTip' Value='{Binding Title}'/>
-                    <Setter Property='Cursor' Value='Hand'/>
-                    <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ListBoxItem'>
-                        <Border Name='Tile' Background='White' CornerRadius='10' BorderThickness='1' BorderBrush='#E0E2E9'>
-                            <ContentPresenter HorizontalAlignment='Stretch' VerticalAlignment='Center'/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Tile' Property='Background' Value='#F1F6FF'/></Trigger>
-                            <Trigger Property='IsSelected' Value='True'>
-                                <Setter TargetName='Tile' Property='Background' Value='#E6F1FF'/>
-                                <Setter TargetName='Tile' Property='BorderBrush' Value='#1670C8'/>
-                                <Setter Property='Foreground' Value='#0055AD'/>
-                            </Trigger>
-                            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Tile' Property='BorderBrush' Value='#0064D2'/></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate></Setter.Value></Setter>
-                </Style>");
+            rosterTemplate = (DataTemplate)window.FindResource("RosterTile");
+            rosterItemStyle = (Style)window.FindResource("RosterItem");
             results.PreviewKeyDown += MoveRosterSelection;
         }
         if (pets == showingRoster) return;

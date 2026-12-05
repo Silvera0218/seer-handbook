@@ -24,14 +24,15 @@ public sealed partial class BattleWindow : Window
         var breakdown=pane==leftResult?leftDetails:rightDetails;
         bool expanded=breakdown.Children.OfType<Expander>().Any(x=>x.IsExpanded);
         pane.Children.Clear();breakdown.Children.Clear();
-        if(choice==null){pane.Children.Add(BattleHud.Text("请选择出战技能",15,BattleHud.Muted));return;}
+        if(choice==null){pane.Children.Add(BattleHud.Text("请选择出战技能",15,BattleHud.OnLake));return;}
         var skill=catalog.Moves[choice.Id];
         int[] hits=BattleEngine.HitRange(skill);
         double hitRate=BattleEngine.Accuracy(from,to,skill)/100.0;
         double critRate=skill.IsAttack?BattleEngine.CriticalChance(from,to,skill)/100.0:0;
         int low=BattleEngine.Damage(catalog,from,to,skill,217,false,hits[0]),high=BattleEngine.Damage(catalog,from,to,skill,255,false,hits[1]);
         int lowCrit=BattleEngine.Damage(catalog,from,to,skill,217,true,hits[0]),highCrit=BattleEngine.Damage(catalog,from,to,skill,255,true,hits[1]);
-        var direction=BattleHud.Text(from.Pet.Name+" → "+to.Pet.Name,13,BattleHud.Muted);
+        var direction=BattleHud.Text(from.Pet.Name+" → "+to.Pet.Name,13,BattleHud.OnLakeMuted);
+        direction.TextAlignment=TextAlignment.Center;
         direction.Name="DamageDirection";direction.Margin=new Thickness(0,1,0,3);
         direction.Visibility=damageColumns.ActualWidth>=690?Visibility.Visible:Visibility.Collapsed;pane.Children.Add(direction);
         BattleDamageReadout.Add(pane,skill.Name,skill.IsAttack,critRate==1,critRate==1?lowCrit:low,critRate==1?highCrit:high,to.Hp,to.Gear.Shield);

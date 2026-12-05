@@ -157,23 +157,20 @@ public sealed partial class Handbook {
     void ShowSkinDetails() {
         var s=selectedSkin;
         LayoutPetPage();
-        body.Children.Add(Heading("皮肤资料"));
         var values=new WrapPanel();
-        Fact(values,"所属精灵",s.ownerName);
-        Fact(values,"品质",s.rarity);
         if(!string.IsNullOrEmpty(s.series)) Fact(values,"系列",s.series);
         if(s.year!=0) Fact(values,"年份",s.year.ToString());
-        body.Children.Add(values);
+        if(values.Children.Count>0)body.Children.Add(values);
         var siblings=ownedSkins[s.owner].Where(x=>x.id!=s.id).ToList();
         if(siblings.Count>0) {
             body.Children.Add(Heading("同一精灵的皮肤"));
-            var wrap=new WrapPanel();body.Children.Add(wrap);
-            foreach(var other in siblings) wrap.Children.Add(Link(other.name,()=>Go(Skins,other.id)));
+            var list=new StackPanel();body.Children.Add(list);
+            foreach(var other in siblings)list.Children.Add(AppearanceRow(other.art,other.name,other.rarity,false,true,()=>Go(Skins,other.id)));
         }
     }
 
     static TextBlock Heading(string text) {
-        var t=Label(text,18,true);t.Margin=new Thickness(0,8,0,10);return t;
+        var t=Label(text,18,true);t.Margin=new Thickness(0,11,0,9);return t;
     }
     static void Fact(Panel panel,string name,string value) {
         var box=new StackPanel{Margin=new Thickness(0,0,25,10)};
@@ -181,7 +178,8 @@ public sealed partial class Handbook {
         box.Children.Add(label);box.Children.Add(Label(value,16,true));panel.Children.Add(box);
     }
     static Button Link(string caption,Action click) {
-        var button=new Button{Content=caption,Margin=new Thickness(0,0,6,6),HorizontalContentAlignment=HorizontalAlignment.Left};
+        var button=new Button{Content=caption,Margin=new Thickness(0,0,8,4),Padding=new Thickness(2,4,2,4),
+            Background=Brushes.Transparent,Foreground=Accent,HorizontalContentAlignment=HorizontalAlignment.Left};
         button.Click+=(s,e)=>click();return button;
     }
     void ShowPetTab() {
@@ -198,33 +196,39 @@ public sealed partial class Handbook {
         RefreshPetOverview();
     }
     void ShowWardrobe() {
-        Panel box=PhoneLayout?(Panel)new StackPanel():new WrapPanel();
+        var box=new StackPanel();
         body.Children.Add(box);
         var owner=Records(Pets).First(p=>p.Id==ownerId.ToString());
         var forms=new List<Appearance>{null};forms.AddRange(ownedSkins[ownerId]);
         foreach(var skin in forms) {
-            var content=new DockPanel{Width=PhoneLayout?double.NaN:172,MinHeight=51};
-            var img=new Image{Width=43,Height=43,Margin=new Thickness(0,0,8,0)};
-            DockPanel.SetDock(img,Dock.Left);content.Children.Add(img);
-            var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
-            labels.Children.Add(Label(skin==null?"本体":skin.name,13,true));
-            var t=Label(skin==null?owner.Title:skin.rarity,11);t.Foreground=Muted;labels.Children.Add(t);content.Children.Add(labels);
-            var button=new Button{Content=content,HorizontalContentAlignment=HorizontalAlignment.Stretch,Margin=new Thickness(0,0,PhoneLayout?0:8,8),Padding=new Thickness(8),
-                Background=skin==selectedSkin?BrushOf("#E8F2FF"):Brushes.White,BorderBrush=skin==selectedSkin?Accent:Divider};
             var form=skin;
-            System.Windows.Automation.AutomationProperties.SetName(button,skin==null?"本体":skin.name);
-            button.Click+=(s,e)=>{SetAppearance(form);ShowPetTab();};
-            box.Children.Add(button);
-            ShowAvatar(skin==null?ownerId:skin.art,img,page.Token);
+            box.Children.Add(AppearanceRow(skin==null?ownerId:skin.art,skin==null?"本体":skin.name,
+                skin==null?owner.Title:skin.rarity,skin==selectedSkin,false,()=>{SetAppearance(form);ShowPetTab();}));
         }
+    }
+    Button AppearanceRow(int artId,string name,string detail,bool selected,bool linksToPage,Action open) {
+        var line=new DockPanel {MinHeight=49};
+        var image=new Image {Width=43,Height=43,Margin=new Thickness(0,0,12,0)};
+        DockPanel.SetDock(image,Dock.Left);line.Children.Add(image);
+        if(selected || linksToPage) {
+            var mark=Label(selected?"\uE73E":"\uE76C",selected?15:12);mark.FontFamily=new FontFamily("Segoe MDL2 Assets");
+            mark.VerticalAlignment=VerticalAlignment.Center;mark.Foreground=selected?Accent:Muted;
+            DockPanel.SetDock(mark,Dock.Right);line.Children.Add(mark);
+        }
+        var caption=new StackPanel {VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)};
+        caption.Children.Add(Label(name,14,true));var context=Label(detail,12);context.Foreground=Muted;caption.Children.Add(context);line.Children.Add(caption);
+        var button=new Button {Content=line,Style=(Style)window.FindResource("AppearanceListRow"),Padding=new Thickness(1,4,1,4)};
+        System.Windows.Automation.AutomationProperties.SetName(button,name);
+        if(selected)System.Windows.Automation.AutomationProperties.SetHelpText(button,"当前外观");
+        button.Click+=(s,e)=>open();ShowAvatar(artId,image,page.Token);return button;
     }
     void ShowDossier() {
         var p=activeProfile;
         overview=new StackPanel();
-        if(!PhoneLayout)body.Children.Add(overview);
         if(!string.IsNullOrWhiteSpace(p.description)) {
-            var bio=Label(p.description,15);bio.LineHeight=24;bio.Margin=new Thickness(0,1,0,10);body.Children.Add(bio);
+            var bio=Label(p.description,15);bio.LineHeight=25;bio.Margin=new Thickness(0,2,0,13);body.Children.Add(bio);
         }
+        if(!PhoneLayout)body.Children.Add(overview);
         if(p.stats.Any(x=>x.GetValueOrDefault()>0)) {
             var title=new DockPanel();
             var total=Label("合计  "+p.stats.Sum(x=>x.GetValueOrDefault()),14,true);
@@ -238,7 +242,7 @@ public sealed partial class Handbook {
                 value.HorizontalAlignment=HorizontalAlignment.Right;DockPanel.SetDock(value,Dock.Right);line.Children.Add(value);
                 var name=Label(StatNames[i],13);name.VerticalAlignment=VerticalAlignment.Center;line.Children.Add(name);
                 stack.Children.Add(line);
-                var bar=new ProgressBar{Value=p.stats[i].GetValueOrDefault(),Maximum=Math.Max(200,p.stats.Max(x=>x.GetValueOrDefault())),Height=4,
+                var bar=new ProgressBar{Value=p.stats[i].GetValueOrDefault(),Maximum=Math.Max(200,p.stats.Max(x=>x.GetValueOrDefault())),Height=3,
                     Margin=new Thickness(0,4,0,0),Background=Pale,Foreground=Accent,BorderThickness=new Thickness(0)};
                 stack.Children.Add(bar);grid.Children.Add(stack);
             }

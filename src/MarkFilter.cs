@@ -67,7 +67,7 @@ public sealed class MarkFilterWindow : Window
         var group=new StackPanel();
         AddGroup(group,"刻印类型",owners,MarkFilterState.Owners,selected=>draft.Owner=selected);
         AddGroup(group,"刻印属性",sorts,MarkFilterState.Sorts,selected=>draft.Sort=selected);
-        root.Children.Add(skin.Card(group));
+        root.Children.Add(group);
         var footer=new DockPanel { Margin=new Thickness(0,12,0,0) };
         var reset=skin.Button("默认",()=>{draft.Owner=draft.Sort=0; Paint();},false);
         DockPanel.SetDock(reset,Dock.Left);

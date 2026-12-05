@@ -35,6 +35,9 @@ function Edit-Conditions($window,$hp,$boost,[string]$percent,[int]$step,[bool]$a
             $hp.Text='0'
             if((Action-Button $sheet '完成').IsEnabled){throw '体力为0仍能提交'}
             $hp.Text=$percent;$boost.SelectedIndex=$step
+            if ($ScreenshotDirectory -and $accept -and $percent -eq '80') {
+                Save-WpfClientImage $window (Join-Path $ScreenshotDirectory 'battle-conditions-390.png') $sheet
+            }
             $action=Action-Button $sheet $(if($accept){'完成'}else{'取消'})
             if(-not $action -or -not $action.IsEnabled){throw '不能提交或取消有效草稿'}
             Click $action;$state.Done=$true
@@ -134,6 +137,18 @@ try{
     Check-Red $rPane $b $a $bMove 10 0 0
     Check (((Labels $ld) -join ' ')-match '晨曦之星战甲\s+减伤 20%' -and
         ((Labels $ld) -join ' ')-match '影翼裁决\s+增伤 80%') '攻击方增伤与防守方减伤分别显示当前套装和实际百分比'
+    $stage=Field $battle 'stage';$portraits=Field (Field $battle 'matchup') 'portraits'
+    $figures=@((Field (Field $stage 'ally') 'figure'),(Field (Field $stage 'enemy') 'figure'))
+    $clock.Restart()
+    while(((-not $figures[0].Source) -or (-not $figures[1].Source)) -and $clock.Elapsed.TotalSeconds -lt 8){Pump 50}
+    Check ($figures[0].Source -and $figures[1].Source -and
+        [object]::ReferenceEquals($portraits[0].Source,$figures[0].Source) -and
+        [object]::ReferenceEquals($portraits[1].Source,$figures[1].Source)) '双方试算立绘直接复用对阵原图'
+    $originalBody=$figures[0].Source
+    try {
+        $figures[0].Source=$null;Pump 40
+        Check ($portraits[0].Tag -and [object]::ReferenceEquals($portraits[0].Source,$portraits[0].Tag)) '原画未就绪时试算仍显示对应游戏头像'
+    } finally {$figures[0].Source=$originalBody;Pump 40}
     Capture $battle
     $wide=$battle.Width;$height=$battle.Height;$battle.Width=390;$battle.Height=700;Pump 150
     $value=[Windows.LogicalTreeHelper]::FindLogicalNode($lPane,'DamageRange')

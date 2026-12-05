@@ -19,8 +19,8 @@ internal sealed class BattleSetupTitleList : ListBox
     {
         base.PrepareContainerForItemOverride(element,item);
         var title=(BattleBonusChoice)item;
-        var row=new DockPanel {Margin=new Thickness(3,2,3,2),LastChildFill=true};
-        var icon=new BattleIcon(art,"title",32) {Margin=new Thickness(0,0,8,0)};
+        var row=new DockPanel {Margin=new Thickness(1,2,1,2),MinHeight=40,LastChildFill=true};
+        var icon=new BattleIcon(art,"title",35) {Margin=new Thickness(0,0,11,0)};
         if(title.TitleArtId>0)icon.SetItem("title",title.TitleArtId,"achieve",title.AchievementIconId);
         else icon.SetItem("achieve",title.AchievementIconId,null,0);
         DockPanel.SetDock(icon,Dock.Left);row.Children.Add(icon);
@@ -32,7 +32,7 @@ internal sealed class BattleSetupTitleList : ListBox
         selecting.Setters.Add(new Setter(TextBlock.TextProperty,title.Id==equipped?"✓ 已装备":"✓ 试戴中"));
         badgeStyle.Triggers.Add(selecting);active.Style=badgeStyle;
         DockPanel.SetDock(active,Dock.Right);row.Children.Add(active);
-        var label=BattleHud.Text(title.Name,13,BattleHud.Ink);
+        var label=BattleHud.Text(title.Name,14,BattleHud.Ink);
         label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;
         row.Children.Add(label);
         var container=(ListBoxItem)element;
@@ -88,8 +88,7 @@ internal sealed class BattleTitlePicker : Window
         list.HorizontalContentAlignment=HorizontalAlignment.Stretch;
         if(skin.Hud) {
             list.Style=TryFindResource(typeof(ListBox)) as Style;
-            list.ItemContainerStyle=TryFindResource(typeof(ListBoxItem)) as Style;
-            list.Background=skin.Surface;list.Foreground=skin.Ink;
+            BattleSetupSkin.Gallery(list,false);list.Foreground=skin.Ink;
         }
         var root=new DockPanel {Margin=new Thickness(14)};
         var footer=new DockPanel {Margin=new Thickness(0,10,0,0)};

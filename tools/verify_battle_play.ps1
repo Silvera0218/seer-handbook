@@ -7,7 +7,7 @@
 # Windows PowerShell -STA. PanelOnly is for the isolated development assembly.
 $ErrorActionPreference='Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw '请用 Windows PowerShell -STA 运行' }
-Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System.IO.Compression,System.IO.Compression.FileSystem
+Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,UIAutomationProvider,UIAutomationTypes,System.IO.Compression,System.IO.Compression.FileSystem
 . (Join-Path $PSScriptRoot 'capture_wpf.ps1')
 $asm=[Reflection.Assembly]::LoadFrom((Resolve-Path $Exe))
 $instance=[Reflection.BindingFlags]'Instance,Public,NonPublic'
@@ -57,6 +57,19 @@ function Kit([int]$id,[int[]]$moves) {
 function Cards($panel) { return ,@( (Field $panel 'cards') | ForEach-Object { Field $_ 'Button' } ) }
 function Card-Name($button) {
     return [Windows.Automation.AutomationProperties]::GetName($button)
+}
+function Invoke-VisibleMove($surface,$button) {
+    $surface.UpdateLayout()
+    foreach($x in @(3.0,($button.ActualWidth-3.0))) {
+        $at=$button.TranslatePoint([Windows.Point]::new($x,$button.ActualHeight/2),$surface)
+        $hit=$surface.InputHitTest($at)
+        while($hit -and $hit -isnot [Windows.Controls.Button]){$hit=[Windows.Media.VisualTreeHelper]::GetParent($hit)}
+        if(-not [object]::ReferenceEquals($button,$hit)){throw '技能行左右边缘没有命中同一按钮'}
+    }
+    $peer=[Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($button)
+    $pattern=$peer.GetPattern([Windows.Automation.Peers.PatternInterface]::Invoke)
+    [Windows.Automation.Provider.IInvokeProvider].GetMethod('Invoke').Invoke($pattern,@())
+    Pump 30
 }
 function Stage-Matches($stage,$frame) {
     $leftHp=Field (Field $stage 'ally') 'hpText'
@@ -240,7 +253,7 @@ try {
             (Field $parts[$i] 'power').Text -ne "威力 $($move.Power)" -or
             -not [object]::ReferenceEquals((Field $parts[$i] 'element').Source,$art.TypeIcon($type)) -or -not $art.TypeIcon($type)) {$ok=$false}
     }
-    Check $ok '五张技能卡各自正确显示实际属性图标、完整名字、威力与当前 / 最大 PP'
+    Check $ok '五个技能位各自正确显示实际属性图标、完整名字、威力与当前 / 最大 PP'
     Click $buttons[0]
     Check ($panel.Frame.Round -eq 1 -and -not $buttons[0].IsEnabled -and $buttons[4].IsEnabled -and
         (Field $parts[0] 'pp').Text -eq 'PP 0/1' -and (Field $panel 'events').Children.Count -ge 2) '实际点击一发 PP 技能后置灰，另一招和第五技仍可出手，双方行动均有记录'
@@ -283,6 +296,25 @@ try {
             $buttons[$i].ActualHeight -lt 44 -or $pt.X -lt 0 -or $pt.X+$buttons[$i].ActualWidth -gt $panel.ActualWidth+1){$ok=$false}
     }
     Check $ok '390×700 竖屏第五技能独立占满一行，四个普通技能 2×2，触点完整且至少 44 高'
+    $ok=$true
+    foreach($button in $buttons) {
+        $face=[Windows.Media.VisualTreeHelper]::GetChild($button,0)
+        if($face -isnot [Windows.Controls.Border] -or $face.Background.Color.A -ne 0 -or
+            $face.CornerRadius -ne [Windows.CornerRadius]::new(0) -or $face.BorderThickness -ne [Windows.Thickness]::new(0)){$ok=$false}
+    }
+    Check $ok '五个技能位在普通与上回合用过的状态均透明，无实色底、圆角或外框'
+    $ok=$true
+    for($slot=0;$slot -lt $buttons.Length;$slot++){
+        $panel.Restart()
+        $move=$db.Moves[$a.MoveIds[$slot]]
+        Invoke-VisibleMove $hostWindow $buttons[$slot]
+        $action=$panel.Frame.Actions | Where-Object IsLeft | Select-Object -First 1
+        $markers=@($parts | Where-Object {(Field $_ 'used').Visibility -eq 'Visible'})
+        if($panel.Frame.Round -ne 1 -or $action.Slot -ne $slot -or $action.MoveId -ne $move.Id -or
+            $panel.Frame.Left.Pp[$slot] -ne ($move.Pp-1) -or $markers.Count -ne 1 -or
+            -not [object]::ReferenceEquals($parts[$slot],$markers[0]) -or (Field $parts[$slot] 'name').FontWeight -ne [Windows.FontWeights]::Bold){$ok=$false}
+    }
+    Check $ok '390 竖屏逐个实测五行左右触点及辅助操作，均出正确技能、扣对应 PP，只有刚用的技能带点并加粗'
     Capture $hostWindow 'battle-play-panel-390.png'
     $panel.Configure($a,$b,0,0,[BattlePolicy]::Selected,42,$true,[BattleMode]::PvP)
     Check ($panel.Frame.Round -eq 0 -and $panel.Frame.Left.Pp[4] -eq 5) '改变随机种子会重置手动进度'
@@ -304,7 +336,7 @@ try {
         [Windows.Controls.Grid]::GetRow($buttons[3]) -eq 0 -and [Windows.Controls.Grid]::GetColumn($buttons[3]) -eq 1) '竖屏缺第五技和两个普通技能时只占一行，原第 2、4 槽按原顺序排满'
     Click $buttons[3]
     $played=$panel.Frame.Actions|Where-Object IsLeft
-    Check ($played.Slot -eq 3 -and $played.MoveId -eq 31140 -and $panel.Frame.Left.Pp[1] -eq 1 -and $panel.Frame.Left.Pp[3] -eq 9) '点击压紧后的第二张卡仍然使用真实第 4 槽，只扣该技能 PP'
+    Check ($played.Slot -eq 3 -and $played.MoveId -eq 31140 -and $panel.Frame.Left.Pp[1] -eq 1 -and $panel.Frame.Left.Pp[3] -eq 9) '点击压紧后的第二个技能仍然使用真实第 4 槽，只扣该技能 PP'
     $a=Kit 5000 @(20607,0,0,0,0);$b=Kit 1 @(20001,0,0,0,0)
     $panel.Configure($a,$b,0,0,[BattlePolicy]::Selected,41,$true,[BattleMode]::PvP)
     Click $buttons[0];$passButton=Field $panel 'pass'

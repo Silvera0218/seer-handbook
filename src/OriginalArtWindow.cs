@@ -57,11 +57,11 @@ public sealed class OriginalArtWindow : Window {
         footer.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});footer.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         topBar.Child=header;bottomBar.Child=footer;
         topBar.BorderThickness=new Thickness(0,0,0,1);bottomBar.BorderThickness=new Thickness(0,1,0,0);
-        foreach(var bar in new[]{topBar,bottomBar}){bar.Background=Brushes.White;bar.BorderBrush=Handbook.Divider;}
+        foreach(var bar in new[]{topBar,bottomBar}){bar.Background=Handbook.Canvas;bar.BorderBrush=Handbook.Divider;}
         DockPanel.SetDock(topBar,Dock.Top);root.Children.Add(topBar);DockPanel.SetDock(bottomBar,Dock.Bottom);root.Children.Add(bottomBar);
         foreach(var b in new[]{fit,native,save}) {b.MinHeight=40;b.Padding=new Thickness(6,4,6,4);b.Margin=new Thickness(2,0,2,0);actions.Children.Add(b);}
         save.Foreground=Brushes.White;save.Background=Handbook.Accent;
-        info.Foreground=new SolidColorBrush(Color.FromRgb(85,92,102));info.FontSize=13;
+        info.Foreground=Handbook.Muted;info.FontSize=13;
         footer.Children.Add(info);footer.Children.Add(actions);
         variant.MinHeight=36;variant.VerticalContentAlignment=VerticalAlignment.Center;
         AutomationProperties.SetName(native,"原始尺寸 100%");AutomationProperties.SetName(canvas,"原图，点按显示或隐藏工具");

@@ -11,20 +11,9 @@ using System.Windows.Media;
 
 internal static class BattleUI
 {
-    internal static readonly Brush Accent = ColorBrush(0x00, 0x64, 0xD2);
-    internal static readonly Brush Ink = ColorBrush(0x1C, 0x1C, 0x1E);
-    internal static readonly Brush Muted = ColorBrush(0x63, 0x63, 0x6B);
-    internal static readonly Brush Line = ColorBrush(0xDA, 0xDA, 0xE2);
-    internal static readonly Brush Selected = ColorBrush(0xE6, 0xF1, 0xFF);
-    internal static readonly Brush Paper = ColorBrush(0xF2, 0xF2, 0xF7);
+    internal static readonly Brush Accent = BattleHud.Accent, Ink = BattleHud.Ink, Muted = BattleHud.Muted,
+        Line = BattleHud.Line, Selected = BattleHud.Selected, Paper = BattleHud.Panel;
     static readonly ControlTemplate roundedButton = MakeButtonTemplate();
-
-    static Brush ColorBrush(byte red, byte green, byte blue)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
-        brush.Freeze();
-        return brush;
-    }
 
     internal static TextBlock Text(string value, double size, Brush color)
     {
@@ -204,19 +193,18 @@ internal sealed class BattleElementLine : DockPanel
     internal FrameworkElement HudMove(int slot,TextBlock details)
     {
         Children.Clear();
-        bool fifth=slot==4;
-        var row=new DockPanel {VerticalAlignment=VerticalAlignment.Center};
-        if(fifth) {
-            var label=BattleHud.Text("第五技能",12,BattleHud.Warm);
-            label.Margin=new Thickness(0,0,13,0);row.Children.Add(label);
+        var row=BattleUI.Columns(35,-1,0);
+        icon.Width=icon.Height=25;icon.Margin=new Thickness(0,0,10,0);
+        BattleUI.Place(row,icon,0);
+        var identity=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
+        if(slot==4) {
+            var label=BattleHud.Text("第五技能",11,BattleHud.Muted);
+            identity.Children.Add(label);
         }
-        icon.Margin=new Thickness(0,0,8,0);icon.Width=icon.Height=25;
-        row.Children.Add(icon);
-        var info=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
-        title.FontSize=15;title.FontWeight=FontWeights.SemiBold;title.Margin=new Thickness(0,0,0,3);
-        title.TextWrapping=TextWrapping.Wrap;info.Children.Add(title);
-        details.Foreground=BattleHud.Muted;details.FontSize=12;info.Children.Add(details);
-        row.Children.Add(info);return row;
+        title.FontSize=15;title.FontWeight=FontWeights.SemiBold;title.TextWrapping=TextWrapping.Wrap;
+        identity.Children.Add(title);BattleUI.Place(row,identity,1);
+        details.Foreground=BattleHud.Muted;details.FontSize=12;details.Margin=new Thickness(6,0,0,0);
+        BattleUI.Place(row,details,2);return row;
     }
 }
 
@@ -267,7 +255,7 @@ internal sealed class BattlePicker : Window
         container.Children.Add(label);
         var all = choices.ToArray();
         var list = new ListBox { BorderBrush = skin.Line, HorizontalContentAlignment=HorizontalAlignment.Stretch };
-        if(skin.Hud){list.Background=skin.Surface;list.Foreground=skin.Ink;}
+        if(skin.Hud){BattleSetupSkin.Gallery(list,true);list.Foreground=skin.Ink;}
         if(skin.Hud && pets) {
             Width=Math.Min(558,SystemParameters.WorkArea.Width);
             Height=Math.Min(547,SystemParameters.WorkArea.Height);
@@ -426,6 +414,7 @@ public sealed class BattleEditor : UserControl
         if (allowPetChange)
         {
             petButton = skin.Button("", ChangePet, false);
+            BattleSetupSkin.Flat(petButton);
             petLine = new BattleElementLine(true);
             petButton.Content=petLine;petButton.HorizontalAlignment=HorizontalAlignment.Right;
             petButton.Background=Brushes.Transparent;petButton.BorderBrush=Brushes.Transparent;
@@ -562,11 +551,10 @@ public sealed class BattleEditor : UserControl
             skillNotes[i] = skin.Text("", 11, skin.Muted);
             if(skin.Hud)
             {
-                button.Margin=new Thickness(2,0,7,0);button.Padding=new Thickness(3,7,3,7);
+                BattleSetupSkin.Flat(button);
+                button.Padding=new Thickness(4,4,6,4);
                 button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.VerticalContentAlignment=VerticalAlignment.Stretch;
                 button.Content=skillLines[i].HudMove(i,skillNotes[i]);
-                button.Background=Brushes.Transparent;
-                button.BorderThickness=new Thickness(0,0,0,i==4?0:1);button.BorderBrush=BattleHud.Line;
                 continue;
             }
             button.Content=skillLines[i];
@@ -612,7 +600,7 @@ public sealed class BattleEditor : UserControl
     StackPanel EquipmentPage()
     {
         var panel = new StackPanel();
-        var slots = AdaptiveSlots(skin.Hud?3:2);
+        Panel slots=skin.Hud?(Panel)new StackPanel():AdaptiveSlots(2);
         suitSlot = new BattleGearSlot(art,"suit","套装",() => PickEquipment("suit"),skin);
         eyewearSlot = new BattleGearSlot(art,"cloth","目镜",() => PickEquipment("cloth"),skin);
         slots.Children.Add(suitSlot.Button);
@@ -630,9 +618,11 @@ public sealed class BattleEditor : UserControl
             BattleUI.Place(titleRow,titleButton,1);panel.Children.Add(titleRow);
         }
         AutomationProperties.SetName(titleButton,"选择能力称号");
-        equipmentNotes.LineHeight=19;
-        equipmentNotes.Margin=new Thickness(3,5,3,0);
-        panel.Children.Add(equipmentNotes);
+        if(!skin.Hud) {
+            equipmentNotes.LineHeight=19;
+            equipmentNotes.Margin=new Thickness(3,5,3,0);
+            panel.Children.Add(equipmentNotes);
+        }
         return panel;
     }
 
@@ -919,9 +909,14 @@ public sealed class BattleEditor : UserControl
             titleButton.Content=title==null?"选择称号":title.Name;
             titleButton.ToolTip=title==null?null:title.Description;
         }
+        Func<BattleBonusChoice,string> effect=x=>x==null?"":x==eye && suit!=null && suit.EyePart==eye.Id?
+            "套装自带同款目镜，加成已计入套装。":EffectText(x);
+        if(skin.Hud) {
+            suitSlot.SetEffect(effect(suit));eyewearSlot.SetEffect(effect(eye));titleSlot.SetEffect(effect(title));
+            return;
+        }
         var items=new[]{suit,eye,title}.Where(x=>x!=null).ToArray();
-        equipmentNotes.Text=string.Join("\n\n",items.Select(x=>x.Name+"\n"+
-            (x==eye && suit!=null && suit.EyePart==eye.Id?"套装自带同款目镜，加成已计入套装。":EffectText(x))));
+        equipmentNotes.Text=string.Join("\n\n",items.Select(x=>x.Name+"\n"+effect(x)));
         equipmentNotes.Visibility=items.Length==0?Visibility.Collapsed:Visibility.Visible;
     }
 

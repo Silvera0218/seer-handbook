@@ -149,8 +149,8 @@ public sealed partial class Handbook {
         if(showingRoster) {
             bool searchRows=phone && !string.IsNullOrWhiteSpace(search.Text);
             results.ItemsPanel=searchRows?directoryPanel:rosterPanel;
-            results.ItemTemplate=searchRows?directoryTemplate:phone?(DataTemplate)window.FindResource("PhonePetTile"):rosterTemplate;
-            results.ItemContainerStyle=searchRows?directoryItemStyle:phone?(Style)window.FindResource("PhonePetItem"):rosterItemStyle;
+            results.ItemTemplate=searchRows?directoryTemplate:rosterTemplate;
+            results.ItemContainerStyle=searchRows?directoryItemStyle:rosterItemStyle;
         }
 
         bool shortFilters=phone && section==Pets;
@@ -160,12 +160,11 @@ public sealed partial class Handbook {
         element.Margin=shortFilters?new Thickness(6,9,0,0):new Thickness(0,6,0,0);
         filter.MinHeight=phone?36:29;
         search.MinHeight=phone?32:25;
-        double side=phone?0:window.ActualWidth<1000?15:26;
-        Find<StackPanel>("Detail").Margin=new Thickness(side,phone?0:20,side,phone?16:20);
-        Find<Grid>("Shell").Background=phone?Brushes.White:Canvas;
-        Find<StackPanel>("DetailPane").Margin=phone?new Thickness(16,0,16,0):new Thickness(0);
+        double side=phone?0:window.ActualWidth<1000?18:28;
+        Find<StackPanel>("Detail").Margin=new Thickness(side,phone?0:24,side,phone?20:25);
+        Find<StackPanel>("DetailPane").Margin=phone?new Thickness(18,0,18,0):new Thickness(0);
         var surface=Find<Border>("BodySurface");
-        surface.Margin=new Thickness(0,phone?5:12,0,0);surface.Padding=phone?new Thickness(0,6,0,0):new Thickness(17,12,17,12);
+        surface.Margin=new Thickness(0,phone?9:14,0,0);
         Find<Border>("WornSection").Visibility=VisibleWhen(!phone);
         tabs.ItemsPanel=(ItemsPanelTemplate)window.FindResource(phone?"EqualTabs":"Across");
         tabs.ItemContainerStyle=(Style)window.FindResource(phone?"PhoneDetailTab":"DetailTab");

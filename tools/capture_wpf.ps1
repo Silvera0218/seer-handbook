@@ -1,4 +1,4 @@
-function Save-WpfClientImage([Windows.Window]$Window,[string]$Path) {
+function Save-WpfClientImage([Windows.Window]$Window,[string]$Path,[Windows.Window]$Overlay) {
     $Window.UpdateLayout()
     $content=$Window.Content
     $margin=$content.Margin
@@ -13,6 +13,16 @@ function Save-WpfClientImage([Windows.Window]$Window,[string]$Path) {
         $brush=[Windows.Media.VisualBrush]::new($content)
         $brush.ViewboxUnits='Absolute';$brush.Viewbox=$rect
         $drawing.DrawRectangle($brush,$null,$rect)
+        if ($Overlay) {
+            $Overlay.UpdateLayout()
+            $front=$Overlay.Content
+            $size=[Windows.Size]::new($front.ActualWidth,$front.ActualHeight)
+            $origin=[Windows.Point]::new(0,0)
+            $location=$content.PointFromScreen($front.PointToScreen($origin))
+            $layer=[Windows.Media.VisualBrush]::new($front)
+            $layer.ViewboxUnits='Absolute';$layer.Viewbox=[Windows.Rect]::new($origin,$size)
+            $drawing.DrawRectangle($layer,$null,[Windows.Rect]::new($location,$size))
+        }
     } finally {$drawing.Close()}
     $bitmap=[Windows.Media.Imaging.RenderTargetBitmap]::new($width,$height,96,96,[Windows.Media.PixelFormats]::Pbgra32)
     $bitmap.Render($frame)

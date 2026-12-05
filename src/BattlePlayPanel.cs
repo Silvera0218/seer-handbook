@@ -4,58 +4,84 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 
-internal sealed class BattlePlayCard
+internal sealed class BattlePlayMove
 {
+    static readonly ControlTemplate rowTemplate = RowTemplate();
     internal readonly Button Button;
     readonly bool fifth;
     readonly ArtImages art;
     readonly Image element;
     readonly TextBlock name, pp, power;
-    readonly Grid face = new Grid();
+    readonly Ellipse used;
 
-    internal BattlePlayCard(int slot, ArtImages art, Action choose)
+    internal BattlePlayMove(int slot, ArtImages art, Action choose)
     {
         fifth = slot == 4;
         this.art = art;
-        Button = BattleHud.Button("", choose, false);
-        Button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        Button.VerticalContentAlignment = VerticalAlignment.Center;
-        Button.Background = BattleHud.Surface;
-        Button.Padding = new Thickness(9, 5, 9, 5);
-        Button.Margin = new Thickness(2, 3, 2, 3);
-        face.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        face.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        face.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Button = new Button { Template = rowTemplate, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            FocusVisualStyle = null, Cursor = Cursors.Hand, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center, MinHeight = 54 };
+        Button.Click += (s, e) => choose();
+
+        var face = new Grid { Margin = new Thickness(0, 4, 10, 4) };
+        face.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        face.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        face.ColumnDefinitions.Add(new ColumnDefinition());
+        if (fifth) face.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        used = new Ellipse { Width = 4, Height = 4, Fill = BattleHud.Accent, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Hidden };
+        face.Children.Add(used);
+        element = new Image { Width = fifth ? 27 : 23, Height = fifth ? 27 : 23,
+            Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center, Stretch = Stretch.Uniform };
+        RenderOptions.SetBitmapScalingMode(element, BitmapScalingMode.HighQuality);
+        Grid.SetColumn(element, 1); face.Children.Add(element);
+
+        var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        name = BattleHud.Text("", fifth ? 18 : 15, BattleHud.Ink);
+        name.TextWrapping = TextWrapping.Wrap;
+        title.Children.Add(name);
+        Grid.SetColumn(title, 2); face.Children.Add(title);
+        var metrics = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        pp = BattleHud.Text("", 12, BattleHud.Muted);
+        power = BattleHud.Text("", 12, BattleHud.Muted);
+        Typography.SetNumeralAlignment(pp, FontNumeralAlignment.Tabular);
+        Typography.SetNumeralAlignment(power, FontNumeralAlignment.Tabular);
+        pp.Margin = new Thickness(0, 0, 10, 0);
+        metrics.Children.Add(pp);
+        metrics.Children.Add(power);
         if (fifth)
         {
-            var series = BattleHud.Text("第五技能", 11, BattleHud.Warm);
-            series.FontWeight = FontWeights.SemiBold;
-            series.Margin = new Thickness(0, 0, 0, 2);
-            face.Children.Add(series);
+            title.Children.Add(BattleHud.Text("第五技能", 12, BattleHud.Muted));
+            metrics.Margin = new Thickness(8, 0, 0, 0);
+            Grid.SetColumn(metrics, 3); face.Children.Add(metrics);
         }
-        var title = new DockPanel();
-        element = new Image { Width = 24, Height = 24, Margin = new Thickness(0, 0, 5, 0), Stretch = Stretch.Uniform };
-        RenderOptions.SetBitmapScalingMode(element, BitmapScalingMode.HighQuality);
-        DockPanel.SetDock(element, Dock.Left);
-        title.Children.Add(element);
-        name = BattleHud.Text("", 15, BattleHud.Ink);
-        name.FontWeight = FontWeights.SemiBold;
-        title.Children.Add(name);
-        Grid.SetRow(title, 1);
-        face.Children.Add(title);
-        var metrics = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-        pp = BattleHud.Text("", 12, BattleHud.Accent);
-        pp.FontWeight = FontWeights.SemiBold;
-        pp.HorizontalAlignment = HorizontalAlignment.Right;
-        DockPanel.SetDock(pp, Dock.Right);
-        metrics.Children.Add(pp);
-        power = BattleHud.Text("", 12, BattleHud.Muted);
-        metrics.Children.Add(power);
-        Grid.SetRow(metrics, 2);
-        face.Children.Add(metrics);
+        else title.Children.Add(metrics);
         Button.Content = face;
+        Button.MouseEnter += (s, e) => ShowFocus();
+        Button.MouseLeave += (s, e) => ShowFocus();
+        Button.IsKeyboardFocusedChanged += (s, e) => ShowFocus();
+        Button.IsEnabledChanged += (s, e) => ShowFocus();
+    }
+
+    static ControlTemplate RowTemplate()
+    {
+        var hit = new FrameworkElementFactory(typeof(Border));
+        hit.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        hit.AppendChild(content);
+        return new ControlTemplate(typeof(Button)) { VisualTree = hit };
+    }
+
+    void ShowFocus()
+    {
+        name.TextDecorations = Button.IsEnabled && (Button.IsMouseOver || Button.IsKeyboardFocused) ? TextDecorations.Underline : null;
     }
 
     internal void Show(BattleCatalog db, BattleSkill move, int remaining, bool canAct, bool lastUsed)
@@ -63,16 +89,18 @@ internal sealed class BattlePlayCard
         bool equipped = move != null;
         Button.Visibility = equipped ? Visibility.Visible : Visibility.Collapsed;
         Button.IsEnabled = canAct && equipped && remaining > 0;
-        Button.BorderBrush = lastUsed ? (fifth ? BattleHud.Warm : BattleHud.Accent) : Brushes.Transparent;
-        Button.Background = lastUsed ? BattleHud.Selected : BattleHud.Surface;
+        used.Visibility = lastUsed ? Visibility.Visible : Visibility.Hidden;
+        name.FontWeight = lastUsed ? FontWeights.Bold : fifth ? FontWeights.SemiBold : FontWeights.Medium;
+        name.Foreground = remaining == 0 ? BattleHud.Muted : BattleHud.Ink;
         element.Source = !equipped || art == null ? null : art.TypeIcon(BattleEditor.IconType(move));
         element.Visibility = element.Source == null ? Visibility.Collapsed : Visibility.Visible;
         name.Text = equipped ? move.Name : "未配招";
         pp.Text = equipped ? "PP " + remaining + "/" + move.Pp : "";
-        pp.Foreground = equipped && remaining == 0 ? BattleHud.Warm : BattleHud.Accent;
+        pp.Foreground = equipped && remaining == 0 ? BattleHud.Warm : BattleHud.Muted;
         power.Text = equipped ? "威力 " + move.Power : "";
         string slot = fifth ? "第五技能" : "普通技能";
         string detail = equipped ? slot + "　" + move.Name + "　" + pp.Text + "　" + power.Text : slot + "未配置";
+        if (lastUsed) detail += "　本回合已用";
         AutomationProperties.SetName(Button, detail);
         if (equipped)
         {
@@ -81,6 +109,7 @@ internal sealed class BattlePlayCard
             if (remaining == 0) detail += "　PP 已耗尽";
         }
         Button.ToolTip = detail;
+        Button.Cursor = Button.IsEnabled ? Cursors.Hand : Cursors.Arrow;
         ToolTipService.SetShowOnDisabled(Button, true);
     }
 }
@@ -88,7 +117,7 @@ internal sealed class BattlePlayCard
 public sealed class BattlePlayPanel : UserControl
 {
     readonly BattleCatalog db;
-    readonly BattlePlayCard[] cards = new BattlePlayCard[5];
+    readonly BattlePlayMove[] cards = new BattlePlayMove[5];
     readonly Grid skills = new Grid();
     readonly StackPanel events = new StackPanel();
     readonly StackPanel commands = new StackPanel();
@@ -106,12 +135,12 @@ public sealed class BattlePlayPanel : UserControl
         this.db = db;
         var panel = new StackPanel();
         var heading = new DockPanel();
-        restart = BattleHud.Button("重新开局", Restart, false);
-        restart.MinHeight = 44;
+        restart = ReviewButton("重新开局", Restart);
         DockPanel.SetDock(restart, Dock.Right);
         heading.Children.Add(restart);
-        latest = BattleHud.Button("继续对战", ReturnToCurrent, true);
-        latest.MinHeight = 44;
+        latest = ReviewButton("继续对战", ReturnToCurrent);
+        latest.Foreground = BattleHud.Accent;
+        latest.FontWeight = FontWeights.SemiBold;
         DockPanel.SetDock(latest, Dock.Right);
         heading.Children.Add(latest);
         var captions = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
@@ -128,13 +157,13 @@ public sealed class BattlePlayPanel : UserControl
         captions.Children.Add(delta);
         heading.Children.Add(captions);
         panel.Children.Add(heading);
-        skills.Margin = new Thickness(0, 4, 0, 4);
-        for (int i = 0; i < 5; i++) skills.ColumnDefinitions.Add(new ColumnDefinition());
+        skills.Margin = new Thickness(0, 5, 0, 6);
+        for (int i = 0; i < 4; i++) skills.ColumnDefinitions.Add(new ColumnDefinition());
         for (int i = 0; i < 3; i++) skills.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         foreach (int slot in new[] { 4, 0, 1, 2, 3 })
         {
             int selected = slot;
-            cards[slot] = new BattlePlayCard(slot, art, () => Choose(selected));
+            cards[slot] = new BattlePlayMove(slot, art, () => Choose(selected));
             skills.Children.Add(cards[slot].Button);
         }
         SizeChanged += (s, e) => ArrangeCards(ActualWidth);
@@ -174,14 +203,18 @@ public sealed class BattlePlayPanel : UserControl
     {
         var button = BattleHud.Button(label, act, false);
         button.MinHeight = 44;
-        button.Margin = new Thickness(0, 1, 5, 1);
+        button.Background = Brushes.Transparent;
+        button.BorderThickness = new Thickness(0);
+        button.Foreground = BattleHud.Muted;
+        button.Padding = new Thickness(7, 3, 7, 3);
+        button.Margin = new Thickness(0, 1, 2, 1);
         AutomationProperties.SetName(button, label);
         return button;
     }
 
     void ArrangeCards(double width)
     {
-        int mode = width >= 760 ? 5 : width >= 500 ? 3 : 2;
+        int mode = width >= 760 ? 4 : 2;
         var ordinary = Enumerable.Range(0, 4).Where(i => cards[i].Button.Visibility == Visibility.Visible).ToArray();
         bool fifth = cards[4].Button.Visibility == Visibility.Visible;
         int mask = ordinary.Sum(i => 1 << i) + (fifth ? 16 : 0);
@@ -190,49 +223,35 @@ public sealed class BattlePlayPanel : UserControl
         layoutMask = mask;
         int count = ordinary.Length + (fifth ? 1 : 0);
         skills.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        bool shortRow = mode == 5 && count > 0 && count < 4;
+        bool shortRow = mode == 4 && !fifth && count > 0 && count < 3;
         skills.HorizontalAlignment = shortRow ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         skills.Width = shortRow ? count * 230 : double.NaN;
-        int columns = Math.Min(mode, count);
-        if (mode == 3 && !fifth && count == 4) columns = 2;
-        for (int col = 0; col < 5; col++)
+        int columns = Math.Min(mode, Math.Max(1, ordinary.Length));
+        for (int col = 0; col < skills.ColumnDefinitions.Count; col++)
             skills.ColumnDefinitions[col].Width = col < columns ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         if (count == 0) return;
-        bool tallFifth = mode == 3 && fifth && ordinary.Length > 2;
         if (fifth)
-            PlaceCard(cards[4].Button, 0, 0, mode == 2 ? columns : 1, tallFifth ? 2 : 1);
+        {
+            var featured = cards[4].Button;
+            // Keep its name and two numeric fields within a single reading line on desktop.
+            featured.HorizontalAlignment = mode == 4 ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+            featured.Width = mode == 4 ? 370 : double.NaN;
+            PlaceCard(featured, 0, 0, columns);
+        }
         for (int index = 0; index < ordinary.Length; index++)
         {
-            int column, row, span = 1;
-            if (tallFifth)
-            {
-                column = 1 + index % 2;
-                row = index / 2;
-                if (ordinary.Length == 3 && index == 2) span = 2;
-            }
-            else if (mode == 2)
-            {
-                column = index % columns;
-                row = index / columns + (fifth ? 1 : 0);
-                if (column == 0 && index == ordinary.Length - 1) span = columns;
-            }
-            else
-            {
-                int position = index + (fifth ? 1 : 0);
-                column = position % columns;
-                row = position / columns;
-            }
-            PlaceCard(cards[ordinary[index]].Button, column, row, span, 1);
+            int column = index % columns;
+            int row = index / columns + (fifth ? 1 : 0);
+            int span = column == 0 && index == ordinary.Length - 1 ? columns : 1;
+            PlaceCard(cards[ordinary[index]].Button, column, row, span);
         }
     }
 
-    static void PlaceCard(Button button, int column, int row, int columns, int rows)
+    static void PlaceCard(Button button, int column, int row, int columns)
     {
         Grid.SetColumn(button, column);
         Grid.SetColumnSpan(button, columns);
         Grid.SetRow(button, row);
-        Grid.SetRowSpan(button, rows);
-        button.MinHeight = 54;
     }
 
     public void Configure(BattleBuild a, BattleBuild b, int selectedLeft, int selectedRight, BattlePolicy strategy,

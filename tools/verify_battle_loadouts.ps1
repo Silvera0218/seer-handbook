@@ -157,12 +157,16 @@ function Check-CompactBag($button,[string]$kind,[int]$id) {
         $timer.Stop();$picker=$owner.OwnedWindows|Select-Object -First 1
         try {
             if(!$picker){throw "$kind 背包未打开"}
-            $color=$picker.Background.Color
-            Check ($picker.TryFindResource('HudCanvas') -and ($color.R+$color.G+$color.B) -gt 650 -and
-                $picker.ActualWidth -le $owner.ActualWidth+1) "$kind 背包跟随 390px 主窗使用浅色布局"
+            $canvas=$picker.TryFindResource('HudCanvas')
+            Check ($canvas -and $picker.Background -eq $canvas -and
+                $picker.ActualWidth -le $owner.ActualWidth+1) "$kind 背包沿用 390px 主窗的编辑底色"
             $apply=Field $picker 'accept'
             $bottom=$apply.TranslatePoint([Windows.Point]::new(0,$apply.ActualHeight),$picker.Content).Y
             Check ($apply.ActualHeight -ge 44 -and $apply.ActualWidth -ge 120 -and $picker.Content.ActualHeight-$bottom -le 12) "$kind 主动作固定在底边，触区高至少 44、宽至少 120"
+            if($kind -eq 'suit' -or $kind -eq 'mark') {
+                Pump 180
+                Save-View $picker ("gallery-"+$kind+"-390")
+            }
             if($kind -eq 'mark') {
                 $filters=Field $picker 'filterButton'
                 Tap-HudButton $filters;Pump 60
@@ -180,7 +184,7 @@ function Check-CompactBag($button,[string]$kind,[int]$id) {
             if($kind -eq 'title') {
                 $list=Field $picker 'list'
                 Wait-Until {$list.SelectedItem.Id -eq $id} '称号未选中'
-                Check ($list.Background.ToString() -eq $picker.TryFindResource('HudSurface').ToString()) '称号列表使用统一底色'
+                Check ($list.Background.Color.A -eq 0 -and $list.BorderThickness.Left -eq 0) '称号列表透出同一编辑底色'
                 Wait-Until {$list.ItemContainerGenerator.ContainerFromItem($list.SelectedItem)} '称号候选未显示'
                 $row=$list.ItemContainerGenerator.ContainerFromItem($list.SelectedItem)
                 Check-Icon (Find-Visual $row ($assembly.GetType('BattleIcon'))) 'title' 494
@@ -192,6 +196,8 @@ function Check-CompactBag($button,[string]$kind,[int]$id) {
                 $chosen=$grid.ItemContainerGenerator.ContainerFromIndex(0).Content.Children[0]
                 Tap-HudButton $chosen
                 Check ((Field $picker 'candidate').Id -eq $id) "$kind 窄屏候选可点选"
+                Check ($chosen.Background.Color.A -eq 0 -and $chosen.BorderThickness.Left -eq 0 -and
+                    $chosen.ActualWidth -ge 44 -and $chosen.ActualHeight -ge 44) "$kind 选中后保留完整触区，原图周围无整块底色和方框"
                 $tileIcon=Find-Visual $chosen ($assembly.GetType('BattleIcon'))
                 Check-Icon $tileIcon $kind $id
                 if($kind -eq 'mark') {
@@ -621,7 +627,8 @@ public sealed class BattleEquipmentOffline : HttpMessageHandler {
     Save-View $window 'book-marks'
     In-Bag $markTwo 'mark' 0 '' $true
     Check (($editor.Export().MarkIds -join ',') -eq '0,0,0' -and (Field $slots[1] 'icon').Source -eq $null -and
-        (Field $slots[1] 'add').Visibility -eq 'Visible' -and (Field $slots[1] 'name').Text -eq '选择') '卸下刻印立即恢复空孔并清除贴图与配置'
+        (Field $slots[1] 'add').Visibility -eq 'Visible' -and (Field $slots[1] 'name').Text -eq '未装备' -and
+        [Windows.Automation.AutomationProperties]::GetName($markTwo).Contains('空槽')) '卸下刻印立即恢复空孔并清除贴图与配置'
     Set-Effort $editor @(18,22,140,26,168,100)
     $firstMarks=@(42430,42432,42431)
     for($slot=0;$slot -lt 3;$slot++){Equip-Mark $editor $slot $firstMarks[$slot]}
@@ -725,6 +732,12 @@ public sealed class BattleEquipmentOffline : HttpMessageHandler {
     Save-View $battle 'battle-390'
     $left.ShowSkills();Pump 90
     Check ($leftTabs.SelectedItem.Header -eq '技能' -and ((Field $left 'skillButtons')|Where-Object {$_.IsVisible}).Count -eq 5) '390×700 保留四个普通槽与独立的第五技能'
+    $skillRows=Field $left 'skillButtons'
+    $firstPos=$skillRows[0].TranslatePoint([Windows.Point]::new(0,0),$left)
+    $nextPos=$skillRows[1].TranslatePoint([Windows.Point]::new(0,0),$left)
+    Check ($skillRows[0].ActualWidth -gt 265 -and $skillRows[0].ActualHeight -ge 44 -and
+        [Math]::Abs($firstPos.X-$nextPos.X) -lt 1 -and $nextPos.Y-$firstPos.Y -ge 44 -and
+        $skillRows[0].Background.Color.A -eq 0 -and $skillRows[0].BorderThickness.Bottom -eq 0) '390px 技能按单列对齐，各行触区至少44且没有独立色块'
     Save-View $battle 'battle-ready-390'
     $changePet=$left.GetType().GetMethod('SwitchPet',$flags)
     $originalPetId=$left.Export().PetId
@@ -737,6 +750,10 @@ public sealed class BattleEquipmentOffline : HttpMessageHandler {
     $null=$changePet.Invoke($left,@([int]$originalPetId))
     Check ((Training-Key $left.Export()) -eq $firstKey) '查看另一只精灵的第五技能后原学习力与三个孔位保留'
     $leftTabs.SelectedIndex=3
+    Pump 80
+    $gearButtons=@((Field (Field $left 'suitSlot') 'Button'),(Field (Field $left 'eyewearSlot') 'Button'),(Field $left 'titleButton'))
+    Check ((@($gearButtons|Where-Object {$_.ActualWidth -gt 265 -and $_.ActualHeight -ge 44 -and $_.Background.Color.A -eq 0})).Count -eq 3 -and
+        (Field (Field $left 'suitSlot') 'effect').Text.Length -gt 0) '三种装备在同一面上逐行显示原图、名称与生效词条'
     Check-CompactBag (Field (Field $left 'suitSlot') 'Button') 'suit' 337
     Check-CompactBag (Field (Field $left 'eyewearSlot') 'Button') 'cloth' 1300773
     Check-CompactBag (Field $left 'titleButton') 'title' 494

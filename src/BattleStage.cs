@@ -21,7 +21,7 @@ internal sealed class BattleStage : Grid, IDisposable
     internal BattleStage(ArtImages art,OriginalArtStore originals)
     {
         ClipToBounds=true;
-        Background=BattleHud.Canvas;
+        Background=BattleHud.Ocean;
         ally=new StageFighter(false,art,originals,()=>RaisePick(false));
         enemy=new StageFighter(true,art,originals,()=>RaisePick(true));
         actors=BattleUI.Columns(-1,-1);
@@ -31,8 +31,8 @@ internal sealed class BattleStage : Grid, IDisposable
         BattleUI.Place(heads,ally.Hud,0);BattleUI.Place(heads,enemy.Hud,2);
         var center=new Grid();
         var label=new StackPanel {VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,5,0,0)};
-        phase=BattleHud.Text("",11,BattleHud.Muted);
-        number=BattleHud.Text("",21,BattleHud.Ink);
+        phase=BattleHud.Text("",11,BattleHud.OnLakeMuted);
+        number=BattleHud.Text("",21,BattleHud.OnLake);
         number.FontWeight=FontWeights.Bold;
         foreach(var t in new[]{phase,number}) {t.TextAlignment=TextAlignment.Center;label.Children.Add(t);}
         center.Children.Add(label);
@@ -42,6 +42,7 @@ internal sealed class BattleStage : Grid, IDisposable
         ArrangeStage(1000);
     }
     void RaisePick(bool opponent) { if(Pick!=null)Pick(opponent); }
+    internal Image BodyArt(bool opponent) {return (opponent?enemy:ally).Figure;}
     void ArrangeStage(double width)
     {
         bool narrow=width<630;
@@ -81,13 +82,14 @@ internal sealed class BattleStage : Grid, IDisposable
         readonly Brush sideColor;
         CancellationTokenSource load;
         int petId, previousHp=-1;
+        internal Image Figure {get{return figure;}}
         bool compact,summary;
         double previousFraction=1;
 
         internal StageFighter(bool opponent,ArtImages art,OriginalArtStore originals,Action pick)
         {
             this.opponent=opponent;this.art=art;this.originals=originals;
-            sideColor=opponent?BattleHud.Warm:BattleHud.Accent;
+            sideColor=opponent?BattleHud.Sand:BattleHud.Ice;
             Actor=HitTarget(pick);Actor.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             Actor.VerticalContentAlignment=VerticalAlignment.Stretch;
             RenderOptions.SetBitmapScalingMode(figure,BitmapScalingMode.HighQuality);
@@ -106,28 +108,28 @@ internal sealed class BattleStage : Grid, IDisposable
             Hud.VerticalAlignment=VerticalAlignment.Top;
             var layout=BattleUI.Columns(opponent?-1:0,opponent?0:-1);
             portraitFrame=new Border {Width=49,Height=49,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,4,0,0),
-                BorderBrush=BattleHud.Line,BorderThickness=new Thickness(1),Background=BattleHud.Panel,Child=portrait};
+                BorderBrush=BattleHud.LakeRule,BorderThickness=new Thickness(0),Background=Brushes.Transparent,Child=portrait};
             BattleUI.Place(layout,portraitFrame,opponent?1:0);
             var lines=new StackPanel {Margin=new Thickness(6,2,6,0)};
             var top=new StackPanel {Orientation=Orientation.Horizontal};
             side=BattleHud.Text(opponent?"对方":"我方",11,sideColor);
             side.FontWeight=FontWeights.SemiBold;
-            level=BattleHud.Text("",11,BattleHud.Muted);level.Margin=new Thickness(7,0,0,0);
+            level=BattleHud.Text("",11,BattleHud.OnLakeMuted);level.Margin=new Thickness(7,0,0,0);
             top.Children.Add(side);top.Children.Add(level);
             var nameRow=new DockPanel();
             DockPanel.SetDock(element,opponent?Dock.Right:Dock.Left);nameRow.Children.Add(element);
-            name=BattleHud.Text("",17,BattleHud.Ink);name.FontWeight=FontWeights.Bold;
+            name=BattleHud.Text("",17,BattleHud.OnLake);name.FontWeight=FontWeights.Bold;
             name.TextWrapping=TextWrapping.NoWrap;name.TextTrimming=TextTrimming.CharacterEllipsis;
             name.TextAlignment=opponent?TextAlignment.Right:TextAlignment.Left;
             nameRow.Children.Add(name);
             top.HorizontalAlignment=opponent?HorizontalAlignment.Right:HorizontalAlignment.Left;
             lines.Children.Add(top);lines.Children.Add(nameRow);
             bar=new Grid {Height=9,Margin=new Thickness(0,3,0,1),ClipToBounds=true,
-                Background=BattleHud.Line};
+                Background=BattleHud.LakeRule};
             var meter=new Border {Background=sideColor,RenderTransformOrigin=new Point(opponent?1:0,.5),RenderTransform=fraction};
             bar.Children.Add(meter);lines.Children.Add(bar);
             var values=new DockPanel();
-            hpText=BattleHud.Text("",11,BattleHud.Ink);hpText.FontWeight=FontWeights.SemiBold;
+            hpText=BattleHud.Text("",11,BattleHud.OnLake);hpText.FontWeight=FontWeights.SemiBold;
             guard=BattleHud.Text("",11,sideColor);guard.TextAlignment=opponent?TextAlignment.Left:TextAlignment.Right;
             DockPanel.SetDock(hpText,opponent?Dock.Right:Dock.Left);values.Children.Add(hpText);values.Children.Add(guard);
             lines.Children.Add(values);BattleUI.Place(layout,lines,opponent?0:1);
@@ -160,7 +162,7 @@ internal sealed class BattleStage : Grid, IDisposable
         {
             if(amount==0 || !SystemParameters.ClientAreaAnimation)return;
             delta.Text=amount>0?"+"+amount:"−"+Math.Abs(amount);
-            delta.Foreground=amount>0?BattleHud.Accent:BattleHud.Warm;
+            delta.Foreground=amount>0?BattleHud.Ice:BattleHud.Sand;
             var fade=new DoubleAnimationUsingKeyFrames {FillBehavior=FillBehavior.Stop};
             fade.KeyFrames.Add(new DiscreteDoubleKeyFrame(1,KeyTime.FromTimeSpan(TimeSpan.Zero)));
             fade.KeyFrames.Add(new LinearDoubleKeyFrame(1,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(420))));
@@ -194,7 +196,7 @@ internal sealed class BattleStage : Grid, IDisposable
                     fraction.BeginAnimation(ScaleTransform.ScaleXProperty,new DoubleAnimation(old,f,TimeSpan.FromMilliseconds(160)) {FillBehavior=FillBehavior.Stop});
                 previousHp=hp;previousFraction=f;
             }
-            side.Foreground=page<2 && !selected?BattleHud.Ink:sideColor;
+            side.Foreground=page<2 && !selected?BattleHud.OnLakeMuted:sideColor;
             string action=page==0?"更换精灵":page==1?"选择出招":"";
             foreach(var b in new[]{Actor,Hud})
             {

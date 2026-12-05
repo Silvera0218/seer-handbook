@@ -68,40 +68,56 @@ internal sealed class BattleGearSlot
     readonly BattleIcon icon;
     readonly TextBlock name;
     readonly TextBlock add;
+    readonly TextBlock effect;
 
     internal BattleGearSlot(ArtImages art, string kind, string label, Action choose,BattleSetupSkin skin)
     {
         this.label = label;
         this.skin=skin;
         Button = skin.Button("", choose, false);
-        Button.Margin = new Thickness(2);
-        Button.MinHeight = 112;
-        Button.Padding = new Thickness(4,5,4,5);
+        BattleSetupSkin.Flat(Button);
+        bool expanded=skin.Hud && kind!="mark";
+        Button.Margin = new Thickness(1,0,1,1);
+        Button.MinHeight = expanded?68:96;
+        Button.Padding = new Thickness(3,5,3,5);
         Button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        if(skin.Hud){Button.BorderThickness=new Thickness(0,0,0,1);Button.BorderBrush=Brushes.Transparent;}
-        var stack = new StackPanel();
         var caption = skin.Text(label, 11, skin.Muted);
-        caption.TextAlignment = TextAlignment.Center;
-        stack.Children.Add(caption);
-        icon = new BattleIcon(art, kind, skin.Hud?45:57);
+        icon = new BattleIcon(art, kind, expanded?50:54);
         add = skin.Text("+",27,skin.Accent);
         add.HorizontalAlignment = HorizontalAlignment.Center;
         add.TextAlignment = TextAlignment.Center;
-        var center = new Grid();
+        var center = new Grid {Width=expanded?59:62,Height=expanded?56:62,VerticalAlignment=VerticalAlignment.Center};
+        if(kind=="mark") {
+            center.Children.Add(BattleSetupLayout.EmptySocket(add,48,skin.Line));
+        }
         center.Children.Add(add);
         center.Children.Add(icon);
-        var socket = new Border { Child=skin.Hud?BattleSetupLayout.Socket(kind,65,center):center,
-            Width=skin.Hud?65:63,Height=skin.Hud?65:63,Margin=new Thickness(0,3,0,3),
-            Background=skin.Surface, BorderBrush=skin.Line, BorderThickness=new Thickness(1),
-            CornerRadius=new CornerRadius(skin.Hud?3:13), HorizontalAlignment=HorizontalAlignment.Center };
-        if(skin.Hud){socket.BorderThickness=new Thickness(0);socket.Background=Brushes.Transparent;}
-        stack.Children.Add(socket);
-        name = skin.Text("选择", 13, skin.Ink);
-        name.TextAlignment = TextAlignment.Center;
+        name = skin.Text("",expanded?16:13,skin.Ink);
         name.FontWeight = FontWeights.SemiBold;
-        stack.Children.Add(name);
-        Button.Content = stack;
+        if(expanded) {
+            var row=BattleUI.Columns(65,-1,15);
+            BattleUI.Place(row,center,0);
+            var text=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
+            text.Children.Add(caption);text.Children.Add(name);
+            effect=skin.Text("",12,skin.Muted);effect.LineHeight=18;
+            effect.Margin=new Thickness(0,2,0,0);text.Children.Add(effect);
+            BattleUI.Place(row,text,1);
+            BattleUI.Place(row,skin.Text("›",19,skin.Muted),2);
+            Button.Content=row;
+        } else {
+            var stack=new StackPanel();
+            caption.TextAlignment=name.TextAlignment=TextAlignment.Center;
+            stack.Children.Add(caption);stack.Children.Add(center);stack.Children.Add(name);
+            Button.Content=stack;
+        }
         SetItem(0,null,null);
+    }
+
+    internal void SetEffect(string value)
+    {
+        if(effect==null)return;
+        effect.Text=value??"";
+        effect.Visibility=effect.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
     }
 
     internal void SetItem(int id, string itemName, string info)
@@ -120,9 +136,8 @@ internal sealed class BattleGearSlot
     void Update(bool vacant,string itemName,string info)
     {
         add.Visibility=vacant?Visibility.Visible:Visibility.Collapsed;
-        name.Text=vacant?"选择":itemName;
+        name.Text=vacant?"未装备":itemName;
         name.Foreground=vacant?skin.Accent:skin.Ink;
-        Button.Background=skin.Hud?Brushes.Transparent:vacant?skin.Canvas:skin.Surface;
         Button.ToolTip=vacant?"选择"+label:itemName+(string.IsNullOrWhiteSpace(info)?"":"\n"+info);
         AutomationProperties.SetName(Button,label+"，"+(vacant?"空槽":itemName));
     }
@@ -243,6 +258,7 @@ internal sealed class BattleInventoryPicker : Window
         {
             var bar=new DockPanel { Margin=new Thickness(0,0,0,8) };
             filterButton=skin.Button("筛选",OpenMarkFilter,false);
+            if(staged)BattleSetupSkin.Flat(filterButton);
             filterButton.Margin=new Thickness(5,0,0,0);
             DockPanel.SetDock(filterButton,Dock.Right);
             bar.Children.Add(filterButton);
@@ -557,34 +573,35 @@ internal sealed class BattleInventoryPicker : Window
     internal Button MakeTile(BattleChoice choice)
     {
         var button = skin.Button("", () => TryChoice(choice), false);
-        button.Margin = new Thickness(3);
-        button.Padding = new Thickness(3);
-        button.Height = 124;
+        BattleSetupSkin.Flat(button);
+        button.Margin = new Thickness(3,2,3,5);
+        button.Padding = new Thickness(2,3,2,4);
+        button.MinHeight=112;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         AutomationProperties.SetName(button,choice.Label + " " + choice.Id);
         string full=string.IsNullOrWhiteSpace(choice.Original)?choice.Info:choice.Original;
         button.ToolTip = choice.Label + "　#" + choice.Id + (string.IsNullOrEmpty(full) ? "" : "\n"+full);
         var stack = new StackPanel();
-        var icon = new BattleIcon(art,kind,skin.Hud?50:60);
+        var icon = new BattleIcon(art,kind,62);
         icon.SetItem(choice.ArtId!=0?choice.ArtId:choice.Id);
-        stack.Children.Add(skin.Hud?(UIElement)BattleSetupLayout.Socket("item",64,icon):icon);
-        var name = skin.Text(choice.Label,12,skin.Ink);
+        stack.Children.Add(icon);
+        var name = skin.Text(choice.Label,13,skin.Ink);
+        name.Margin=new Thickness(0,4,0,0);
         name.TextAlignment = TextAlignment.Center;
         name.MaxHeight = 34;
         name.TextTrimming = TextTrimming.CharacterEllipsis;
         stack.Children.Add(name);
-        var state = skin.Text("",10,skin.Accent);
+        var state = skin.Text("",11,skin.Accent);
+        state.MinHeight=16;
         state.TextAlignment=TextAlignment.Center;
         stack.Children.Add(state);
         button.Content = stack;
         Action update = () => {
             bool active = candidate == choice;
-            button.Background=active?skin.Selected:skin.Hud?Brushes.Transparent:skin.Surface;
-            button.BorderBrush=active?skin.Accent:skin.Line;
-            button.BorderThickness=skin.Hud?new Thickness(0,0,0,active?2:0):new Thickness(active?2:1);
             state.Text=staged?(active?(choice.Id==equipped?"✓ 已装备":"✓ 试装中"):choice.Id==equipped?"已装备":""):
-                choice.Id==equipped?"已装备":active?"已选中":"";
-            if(staged)AutomationProperties.SetItemStatus(button,state.Text);
+                choice.Id==equipped?"✓ 已装备":active?"✓ 已选中":"";
+            name.FontWeight=active?FontWeights.SemiBold:FontWeights.Normal;
+            AutomationProperties.SetItemStatus(button,state.Text);
         };
         update();
         button.Loaded += (s,e) => { SelectionUpdated+=update; update(); };
